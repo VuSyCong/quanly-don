@@ -10,6 +10,7 @@ import { logActivity, requireUser } from "@/lib/auth";
 import { DESIGN_EDITORS, DESIGN_UPLOADERS, canEditDesigns, parseItemIds, setDesignItemIds } from "@/lib/designs";
 import { matchOrder, rematchOpenOrders } from "@/lib/matching";
 import { UPLOAD_DIR, removeUpload } from "@/lib/storage";
+import { reportReview } from "@/lib/designreq";
 
 const { designs, designFiles, orderItems } = schema;
 
@@ -65,6 +66,7 @@ export async function approveDesign(formData: FormData) {
     .where(eq(designs.id, id));
   await recalcOrdersOf(id);
   await rematchOpenOrders();
+  await reportReview(id, true);
   await logActivity(user.id, "design_approve", id);
   revalidatePath(`/designs/${id}`);
   revalidatePath("/designs");
@@ -81,6 +83,7 @@ export async function rejectDesign(_prev: { error?: string; ok?: string } | unde
     .set({ status: "REJECTED", checkedBy: user.id, checkedAt: new Date(), rejectReason: reason.slice(0, 1000) })
     .where(eq(designs.id, id));
   await recalcOrdersOf(id);
+  await reportReview(id, false, reason);
   await logActivity(user.id, "design_reject", id, { reason });
   revalidatePath(`/designs/${id}`);
   revalidatePath("/designs");

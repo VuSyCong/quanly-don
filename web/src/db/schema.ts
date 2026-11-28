@@ -167,6 +167,8 @@ export const orderItems = pgTable(
     productTypeId: text("product_type_id").references(() => productTypes.id, { onDelete: "set null" }),
     color: text("color"),
     size: text("size"),
+    // Yêu cầu làm design đã gửi bên thiết kế (PinkDesign)
+    designRequestId: text("design_request_id").references(() => designRequests.id, { onDelete: "set null" }),
   },
   (t) => [
     index("order_items_order_idx").on(t.orderId),
@@ -251,6 +253,33 @@ export const fulfillments = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("fulfillments_order_idx").on(t.orderId), index("fulfillments_active_idx").on(t.active)],
+);
+
+// Yêu cầu làm design gửi bên thiết kế ngoài (PinkDesign). Một yêu cầu có thể dùng cho nhiều đơn cùng Item ID.
+export const designRequests = pgTable(
+  "design_requests",
+  {
+    id: id(),
+    supplier: text("supplier").notNull().default("PINK"),
+    refId: text("ref_id").unique(),
+    taskId: text("task_id"),
+    status: text("status"),
+    itemId: text("item_id"),
+    title: text("title").notNull(),
+    designType: text("design_type"),
+    personalized: boolean("personalized").notNull().default(false),
+    forOrderId: text("for_order_id").references(() => orders.id, { onDelete: "set null" }),
+    designId: text("design_id").references(() => designs.id, { onDelete: "set null" }),
+    // Phí design (USD) bên thiết kế báo
+    amount: numeric("amount", { precision: 10, scale: 2 }),
+    error: text("error"),
+    createdBy: text("created_by").references(() => users.id),
+    lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+    raw: jsonb("raw"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("design_requests_status_idx").on(t.status), index("design_requests_item_idx").on(t.itemId)],
 );
 
 // Thư viện design
@@ -363,6 +392,12 @@ export const orderItemsRelations = relations(orderItems, ({ one }) => ({
   order: one(orders, { fields: [orderItems.orderId], references: [orders.id] }),
   design: one(designs, { fields: [orderItems.designId], references: [designs.id] }),
   productType: one(productTypes, { fields: [orderItems.productTypeId], references: [productTypes.id] }),
+  designRequest: one(designRequests, { fields: [orderItems.designRequestId], references: [designRequests.id] }),
+}));
+
+export const designRequestsRelations = relations(designRequests, ({ one, many }) => ({
+  design: one(designs, { fields: [designRequests.designId], references: [designs.id] }),
+  items: many(orderItems),
 }));
 
 export const designsRelations = relations(designs, ({ one, many }) => ({

@@ -15,7 +15,8 @@ import { BulkBar } from "./BulkBar";
 import { CheckAll, ExpandAll, RowToggle, TitleToggle } from "./RowToggle";
 import { SyncNowButton } from "../admin/printify/forms";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne } from "./[id]/actions";
-import { CancelPrintifyButton, ItemOptionsForm, SubmitOrderButton } from "./[id]/forms";
+import { CancelPrintifyButton, ItemOptionsForm, SendPinkButton, SubmitOrderButton } from "./[id]/forms";
+import { PINK_STATUS_LABEL } from "@/lib/pink";
 
 // Tab = nhóm trạng thái theo từng bước công việc
 const TABS: { key: string; label: string; statuses: OrderStatus[] | null; alert?: boolean }[] = [
@@ -112,7 +113,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       offset: (page - 1) * size,
       with: {
         account: { columns: { name: true } },
-        items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true } } } },
+        items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true } }, designRequest: true } },
         fulfillments: { orderBy: [desc(fulfillments.createdAt)] },
       },
     }),
@@ -448,6 +449,12 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                                       </span>
                                     )}
                                   </div>
+                                  {it.designRequest && (
+                                    <div className="muted small">
+                                      PinkDesign {it.designRequest.refId}: {PINK_STATUS_LABEL[it.designRequest.status ?? ""] ?? it.designRequest.status}
+                                      {it.designRequest.error && <span className="badge bad">{it.designRequest.error}</span>}
+                                    </div>
+                                  )}
                                   {editor && it.matchType === "POSSIBLE" && (
                                     <div className="row">
                                       <form action={confirmMatch}>
@@ -507,7 +514,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                         <div className="row">
                           {editor && (o.status === "NO_DESIGN" || o.status === "NEW") && (
                             <>
-                              <Link className="btn small" href={`/orders/${o.id}`}>
+                              <SendPinkButton orderId={o.id} />
+                              <Link className="btn small secondary" href={`/orders/${o.id}`}>
                                 Tải / gắn design
                               </Link>
                               <form action={setDesigning}>

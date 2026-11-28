@@ -5,6 +5,7 @@ import { logActivity, requireUser } from "@/lib/auth";
 import { encrypt, getPrintifySettings, savePrintifySettings } from "@/lib/settings";
 import { shops } from "@/lib/printify";
 import { syncAll } from "@/lib/fulfill";
+import { syncPink } from "@/lib/designreq";
 import { DESIGN_EDITORS } from "@/lib/designs";
 
 type State = { error?: string; ok?: string } | undefined;
@@ -50,8 +51,19 @@ export async function saveSyncTimes(_p: State, formData: FormData): Promise<Stat
 export async function syncNow(_p: State): Promise<State> {
   const user = await requireUser(DESIGN_EDITORS);
   const s = await getPrintifySettings();
-  if (!s.token || !s.shopId) return { error: "Chưa kết nối Printify." };
-  const r = await syncAll(`Bấm tay (${user.name})`);
+  const parts: string[] = [];
+  let failed = false;
+  if (s.token && s.shopId) {
+    const r = await syncAll(`Printify bấm tay (${user.name})`);
+    parts.push(r.result);
+    failed ||= r.fail > 0;
+  }
+  const p = await syncPink(`PinkDesign bấm tay (${user.name})`);
+  if (p.result !== "Chưa kết nối PinkDesign") {
+    parts.push(p.result);
+    failed ||= p.fail > 0;
+  }
   revalidatePath("/orders");
-  return r.fail ? { error: r.result } : { ok: r.result };
+  if (!parts.length) return { error: "Chưa kết nối Printify hay PinkDesign." };
+  return failed ? { error: parts.join(" · ") } : { ok: parts.join(" · ") };
 }

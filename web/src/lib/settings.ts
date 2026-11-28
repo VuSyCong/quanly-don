@@ -62,3 +62,29 @@ export async function printifyToken() {
   const s = await getPrintifySettings();
   return s.token ? decrypt(s.token) : null;
 }
+
+export type PinkSettings = {
+  token?: string; // đã mã hoá
+  tokenLast4?: string;
+  boardId?: string;
+  boardTitle?: string;
+  productType?: string;
+  productTypeTitle?: string;
+  webhookKey?: string;
+  lastSyncAt?: string;
+  lastSyncResult?: string;
+};
+
+export async function getPinkSettings() {
+  return (await getSetting<PinkSettings>("pinkdesign")) ?? {};
+}
+
+export async function savePinkSettings(patch: Partial<PinkSettings>) {
+  const cur = await getPinkSettings();
+  await setSetting("pinkdesign", { ...cur, ...patch });
+}
+
+export async function pinkToken() {
+  const s = await getPinkSettings();
+  return s.token ? decrypt(s.token) : null;
+}

@@ -25,7 +25,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       { href: "/admin/accounts", match: "/admin/accounts", label: "Seller và acc eBay", icon: "store" },
       { href: "/admin/product-types", match: "/admin/product-types", label: "Loại phôi", icon: "shirt" },
     );
-    if (user.role === "ADMIN") items.push({ href: "/admin/printify", match: "/admin/printify", label: "Kết nối Printify", icon: "plug" });
+    if (user.role === "ADMIN") {
+      items.push({ href: "/admin/printify", match: "/admin/printify", label: "Kết nối Printify", icon: "plug" });
+      items.push({ href: "/admin/pinkdesign", match: "/admin/pinkdesign", label: "Kết nối PinkDesign", icon: "brush" });
+    }
   }
 
   return (

@@ -7,6 +7,7 @@ import { allowedAccountIds, logActivity, requireUser } from "@/lib/auth";
 import { DESIGN_EDITORS } from "@/lib/designs";
 import { mergeKey, submitGroupToPrintify, type SubmitResult } from "@/lib/fulfill";
 import { holdOrder, releaseHold } from "@/lib/hold";
+import { sendToPink } from "@/lib/designreq";
 import { PRE_PRODUCTION, matchOrder } from "@/lib/matching";
 
 export type BulkState = { results?: SubmitResult[]; error?: string; ok?: string } | undefined;
@@ -37,6 +38,11 @@ export async function bulkAction(_prev: BulkState, formData: FormData): Promise<
       }
       const results: SubmitResult[] = [];
       for (const g of groups.values()) results.push(...(await submitGroupToPrintify(g, user.id)));
+      revalidatePath("/orders");
+      return { results };
+    }
+    case "pink": {
+      const results = await sendToPink(rows.map((r) => r.id), user.id);
       revalidatePath("/orders");
       return { results };
     }

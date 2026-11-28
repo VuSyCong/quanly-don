@@ -45,10 +45,12 @@ export function startupRematch() {
     try {
       const { getPrintifySettings } = await import("./settings");
       const s = await getPrintifySettings();
-      if (!s.token || !s.shopId || !(s.syncTimes ?? []).includes(slot)) return;
+      if (!(s.syncTimes ?? []).includes(slot)) return;
       const { syncAll } = await import("./fulfill");
       const r = await syncAll(`Tự động ${slot}`);
       console.log("Đồng bộ Printify:", r.result);
+      const { syncPink } = await import("./designreq");
+      console.log("Đồng bộ PinkDesign:", (await syncPink(`Tự động ${slot}`)).result);
     } catch (e) {
       console.error("Đồng bộ Printify lỗi:", e);
     }

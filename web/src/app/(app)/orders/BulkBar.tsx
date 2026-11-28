@@ -32,6 +32,9 @@ export function BulkBar({ types }: { types: Types }) {
           <input type="checkbox" name="merge" value="1" defaultChecked /> Gộp đơn cùng acc + cùng địa chỉ
         </label>
         <span className="sepv" />
+        <button className="btn small secondary" name="op" value="pink" disabled={pending || !n}>
+          Gửi PinkDesign
+        </button>
         <button className="btn small secondary" name="op" value="designing" disabled={pending || !n}>
           Đang làm design
         </button>
@@ -76,7 +79,7 @@ export function BulkBar({ types }: { types: Types }) {
       {state?.results && (
         <div className={`notice ${okN === state.results.length ? "good" : "warn"}`}>
           <strong>
-            Đi đơn thành công {okN}/{state.results.length} đơn.
+            Thành công {okN}/{state.results.length} đơn.
           </strong>
           {state.results.map((r) => (
             <div key={r.orderId}>

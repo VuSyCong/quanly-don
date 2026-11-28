@@ -8,7 +8,8 @@ import { MATCH_LABEL, canEditDesigns } from "@/lib/designs";
 import { POSITIONS, fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne, unlinkDesign } from "./actions";
-import { CancelPrintifyButton, ItemOptionsForm, LinkDesignForm, SubmitOrderButton } from "./forms";
+import { CancelPrintifyButton, ItemOptionsForm, LinkDesignForm, SendPinkButton, SubmitOrderButton } from "./forms";
+import { PINK_STATUS_LABEL } from "@/lib/pink";
 import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
 import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
 import { colorHex } from "@/lib/colors";
@@ -24,7 +25,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     where: eq(schema.orders.id, id),
     with: {
       account: { with: { seller: { columns: { name: true } } } },
-      items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true } } } },
+      items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true } }, designRequest: true } },
       fulfillments: { orderBy: [desc(schema.fulfillments.createdAt)] },
     },
   });
@@ -127,6 +128,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         <section className="card" style={{ gridColumn: "1 / -1" }}>
           <div className="row" style={{ justifyContent: "space-between" }}>
             <h2 style={{ margin: 0 }}>Sản phẩm và design ({order.items.length})</h2>
+            {editor && (order.status === "NO_DESIGN" || order.status === "NEW") && <SendPinkButton orderId={order.id} />}
             {editor && (order.status === "NO_DESIGN" || order.status === "DESIGNING") && (
               <form action={setDesigning}>
                 <input type="hidden" name="orderId" value={order.id} />
@@ -162,6 +164,14 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                     </span>
                   </div>
 
+                  {it.designRequest && (
+                    <div className="muted">
+                      PinkDesign task <strong>{it.designRequest.refId}</strong> ·{" "}
+                      {PINK_STATUS_LABEL[it.designRequest.status ?? ""] ?? it.designRequest.status}
+                      {it.designRequest.amount ? ` · phí $${it.designRequest.amount}` : ""}
+                      {it.designRequest.error && <span className="badge bad">{it.designRequest.error}</span>}
+                    </div>
+                  )}
                   <div className="row" style={{ gap: 6 }}>
                     <span className="muted">Đi đơn:</span>
                     <strong>{it.productType?.name ?? "chưa chọn phôi"}</strong>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { cancelPrintifyAction, linkDesign, saveItemOptions, submitOne } from "./actions";
+import { cancelPrintifyAction, linkDesign, saveItemOptions, sendPinkOne, submitOne } from "./actions";
 
 export function LinkDesignForm({ orderItemId }: { orderItemId: string }) {
   const [state, action, pending] = useActionState(linkDesign, undefined);
@@ -92,6 +92,20 @@ export function CancelPrintifyButton({ fulfillmentId }: { fulfillmentId: string 
       <input type="hidden" name="fulfillmentId" value={fulfillmentId} />
       <button className="btn small danger" disabled={pending}>
         {pending ? "Đang huỷ…" : "Huỷ đơn Printify"}
+      </button>
+      {state?.error && <span className="badge bad">{state.error}</span>}
+      {state?.ok && <span className="badge good">{state.ok}</span>}
+    </form>
+  );
+}
+
+export function SendPinkButton({ orderId }: { orderId: string }) {
+  const [state, action, pending] = useActionState(sendPinkOne, undefined);
+  return (
+    <form action={action} className="row">
+      <input type="hidden" name="orderId" value={orderId} />
+      <button className="btn small" disabled={pending}>
+        {pending ? "Đang gửi…" : "Gửi PinkDesign"}
       </button>
       {state?.error && <span className="badge bad">{state.error}</span>}
       {state?.ok && <span className="badge good">{state.ok}</span>}

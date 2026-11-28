@@ -11,6 +11,7 @@ import { normalizeSize } from "@/lib/sizes";
 import { resolveVariant } from "@/lib/products";
 import { submitToPrintify, syncFulfillment } from "@/lib/fulfill";
 import { cancelPrintify, holdOrder, releaseHold } from "@/lib/hold";
+import { sendToPink } from "@/lib/designreq";
 
 const { orderItems, designItems, designs, orders } = schema;
 type State = { error?: string; ok?: string } | undefined;
@@ -223,4 +224,17 @@ export async function rejectMatchGroup(formData: FormData) {
     await matchOrder(it.orderId);
   }
   await logActivity(user.id, "match_reject_group", undefined, { itemId, designId, n: items.length });
+}
+
+/** Gửi PinkDesign cho 1 đơn. */
+export async function sendPinkOne(_prev: State, formData: FormData): Promise<State> {
+  const user = await requireUser(DESIGN_EDITORS);
+  const orderId = String(formData.get("orderId"));
+  const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId) });
+  const allowed = await allowedAccountIds(user);
+  if (!order || (allowed && !allowed.includes(order.accountId))) return { error: "Không tìm thấy đơn." };
+  const [r] = await sendToPink([orderId], user.id);
+  revalidatePath(`/orders/${orderId}`);
+  revalidatePath("/orders");
+  return r.ok ? { ok: r.message } : { error: r.message };
 }

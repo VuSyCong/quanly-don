@@ -26,7 +26,9 @@ export type Card = {
 type Result = "yes" | "no" | "skip";
 
 /** Duyệt từng thẻ một bằng phím: Y = đúng/đạt, N = không, S = bỏ qua, ← = quay lại. */
-export function ReviewDeck({ cards, mode }: { cards: Card[]; mode: "match" | "design" }) {
+export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "match" | "design" }) {
+  // Giữ nguyên danh sách lúc mở trang: xử lý xong 1 thẻ thì trang tải lại dữ liệu, nhưng thứ tự duyệt không bị xáo
+  const [cards] = useState(initial);
   const router = useRouter();
   const [i, setI] = useState(0);
   const [done, setDone] = useState<Record<string, Result>>({});
