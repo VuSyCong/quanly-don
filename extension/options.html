@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Quản lý đơn eBay – Cài đặt</title>
+<style>
+body{font:14px/1.45 system-ui,sans-serif;color:#101828;margin:0;padding:18px;min-width:340px;max-width:460px}
+h1{font-size:16px;margin:0 0 4px}p{margin:0 0 14px;color:#475467;font-size:13px}
+label{display:block;font-weight:600;font-size:13px;margin:12px 0 4px}
+input{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #d0d5dd;border-radius:8px;font-size:14px}
+button{margin-top:16px;width:100%;padding:10px;border:0;border-radius:8px;background:#2554d8;color:#fff;font-weight:600;font-size:14px;cursor:pointer}
+#msg{margin-top:12px;padding:10px;border-radius:8px;font-size:13px;display:none}
+#msg.ok{display:block;background:#dcfae6;color:#067647}#msg.err{display:block;background:#fee4e2;color:#b42318}
+</style>
+</head>
+<body>
+<h1>Quản lý đơn eBay</h1>
+<p>Nhập địa chỉ web quản lý và key của acc eBay (admin tạo trong mục “Seller và acc eBay”).</p>
+<label for="server">Địa chỉ web</label>
+<input id="server" placeholder="https://52-220-175-10.sslip.io">
+<label for="key">Key của acc</label>
+<input id="key" type="password" placeholder="qld_..." autocomplete="off">
+<button id="save">Lưu và kiểm tra</button>
+<div id="msg"></div>
+<script src="options.js"></script>
+</body>
+</html>
