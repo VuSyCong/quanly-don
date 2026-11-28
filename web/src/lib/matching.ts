@@ -1,15 +1,17 @@
 // Ghép sản phẩm trong đơn với thư viện design.
 // 1) Trùng Item ID → chắc chắn (EXACT)
-// 2) Tiêu đề giống > 30% → có thể khớp (POSSIBLE), fulfill xác nhận
+// 2) Tiêu đề giống ≥ 70%, hoặc tiêu đề ≥ 30% + ảnh eBay giống, hoặc ảnh eBay giống ≥ 90% → có thể khớp (POSSIBLE)
+//    (các mốc chỉnh được ở Thư viện design → Cài đặt ghép)
 // 3) Còn lại → chưa có design (NONE)
 // Đơn cá nhân hoá luôn cần design riêng cho đơn (ORDER); design trùng Item ID chỉ là mẫu gốc.
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { hashSimilarity } from "./imagehash";
+import { getMatchSettings, type MatchSettings } from "./settings";
 import { db, schema } from "./db";
 import type { MatchType, OrderStatus } from "@/db/schema";
 
 const { orders, orderItems, designs, designItems } = schema;
 
-export const POSSIBLE_THRESHOLD = 30; // %
 /** Trạng thái đơn còn ở giai đoạn design, được phép tự tính lại. */
 export const PRE_PRODUCTION: OrderStatus[] = ["NEW", "NO_DESIGN", "DESIGNING", "CHECKING", "READY"];
 
@@ -46,9 +48,32 @@ export function similarity(a: string[], b: string[]) {
 }
 
 type LibEntry = { designId: string; tokens: string[] };
+type ImgEntry = { designId: string; hash: string };
+type Library = { titles: LibEntry[]; images: ImgEntry[]; cfg: MatchSettings };
 
-/** Toàn bộ tiêu đề trong thư viện (design đang dùng, không phải design riêng của đơn). */
-async function loadLibrary(): Promise<LibEntry[]> {
+/** Thư viện để ghép: tiêu đề các design đang dùng + dấu ảnh eBay của các đơn đã có design xác nhận. */
+async function loadLibrary(): Promise<Library> {
+  const [titles, images, cfg] = await Promise.all([loadTitles(), loadImages(), getMatchSettings()]);
+  return { titles, images, cfg };
+}
+
+async function loadImages(): Promise<ImgEntry[]> {
+  const rows = await db
+    .selectDistinct({ designId: orderItems.designId, hash: orderItems.imageHash })
+    .from(orderItems)
+    .innerJoin(designs, eq(designs.id, orderItems.designId))
+    .where(
+      and(
+        inArray(orderItems.matchType, ["EXACT", "CONFIRMED"]),
+        isNotNull(orderItems.imageHash),
+        eq(designs.status, "ACTIVE"),
+        isNull(designs.forOrderId),
+      ),
+    );
+  return rows.filter((r) => r.designId && r.hash).map((r) => ({ designId: r.designId!, hash: r.hash! }));
+}
+
+async function loadTitles(): Promise<LibEntry[]> {
   const [ds, its] = await Promise.all([
     db
       .select({ id: designs.id, title: designs.title })
@@ -66,15 +91,57 @@ async function loadLibrary(): Promise<LibEntry[]> {
   ];
 }
 
-function bestTitleMatch(title: string, lib: LibEntry[], rejected: string[]) {
+/** Điểm giống tiêu đề cao nhất của từng design. */
+function titleScores(title: string, lib: LibEntry[], rejected: string[]) {
   const t = tokens(title);
-  let best: { designId: string; score: number } | null = null;
+  const m = new Map<string, number>();
   for (const e of lib) {
     if (rejected.includes(e.designId)) continue;
     const score = similarity(t, e.tokens);
-    if (!best || score > best.score) best = { designId: e.designId, score };
+    if (score > (m.get(e.designId) ?? -1)) m.set(e.designId, score);
   }
-  return best && best.score > POSSIBLE_THRESHOLD ? best : null;
+  return m;
+}
+
+/** Điểm giống ảnh eBay cao nhất của từng design. */
+function imageScores(hash: string | null, lib: ImgEntry[], rejected: string[]) {
+  const m = new Map<string, number>();
+  if (!hash) return m;
+  for (const e of lib) {
+    if (rejected.includes(e.designId)) continue;
+    const score = hashSimilarity(hash, e.hash);
+    if (score > (m.get(e.designId) ?? -1)) m.set(e.designId, score);
+  }
+  return m;
+}
+
+const best = (m: Map<string, number>) => {
+  let r: { designId: string; score: number } | null = null;
+  for (const [designId, score] of m) if (!r || score > r.score) r = { designId, score };
+  return r;
+};
+
+/**
+ * Ghép theo tiêu đề + ảnh:
+ * tiêu đề ≥ ngưỡng mạnh → gợi ý; tiêu đề ≥ ngưỡng yếu và ảnh cùng design ≥ ngưỡng ảnh → gợi ý; ảnh ≥ ngưỡng ảnh → gợi ý.
+ */
+function suggest(item: { title: string; imageHash: string | null; rejectedDesignIds: string[] }, lib: Library) {
+  const ts = titleScores(item.title, lib.titles, item.rejectedDesignIds);
+  const is = imageScores(item.imageHash, lib.images, item.rejectedDesignIds);
+  const { titleStrong, titleWeak, image } = lib.cfg;
+  const bt = best(ts);
+  if (bt && bt.score >= titleStrong) return { designId: bt.designId, title: bt.score, image: is.get(bt.designId) ?? null };
+  // Tiêu đề lưng chừng: cần ảnh xác nhận cùng design
+  let combo: { designId: string; title: number; image: number } | null = null;
+  for (const [designId, t] of ts) {
+    const im = is.get(designId);
+    if (t >= titleWeak && im !== undefined && im >= image && (!combo || t + im > combo.title + combo.image))
+      combo = { designId, title: t, image: im };
+  }
+  if (combo) return combo;
+  const bi = best(is);
+  if (bi && bi.score >= image) return { designId: bi.designId, title: ts.get(bi.designId) ?? 0, image: bi.score };
+  return null;
 }
 
 /** Tính trạng thái đơn từ kết quả ghép của các sản phẩm. */
@@ -99,7 +166,7 @@ export function deriveStatus(
 }
 
 /** Ghép lại design cho một đơn và cập nhật trạng thái. */
-export async function matchOrder(orderId: string, lib?: LibEntry[]) {
+export async function matchOrder(orderId: string, lib?: Library) {
   const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId), with: { items: true } });
   if (!order || !PRE_PRODUCTION.includes(order.status)) return;
   const library = lib ?? (await loadLibrary());
@@ -119,6 +186,7 @@ export async function matchOrder(orderId: string, lib?: LibEntry[]) {
     let matchType: MatchType = it.matchType;
     let designId = it.designId;
     let score = it.matchScore;
+    let imgScore: number | null = matchType === "POSSIBLE" ? it.matchImageScore : null;
     // Giữ nguyên ghép do người làm (xác nhận / design riêng của đơn) nếu design còn tồn tại
     const keep = (matchType === "CONFIRMED" || matchType === "ORDER") && designId;
     if (!keep) {
@@ -127,20 +195,25 @@ export async function matchOrder(orderId: string, lib?: LibEntry[]) {
         matchType = "EXACT";
         designId = ex;
         score = 100;
+        imgScore = null;
       } else {
-        const best = bestTitleMatch(it.title, library, it.rejectedDesignIds);
-        if (best) {
+        const sg = suggest(it, library);
+        if (sg) {
           matchType = "POSSIBLE";
-          designId = best.designId;
-          score = best.score;
+          designId = sg.designId;
+          score = sg.title;
+          imgScore = sg.image;
         } else {
           matchType = "NONE";
           designId = null;
           score = null;
         }
       }
-      if (matchType !== it.matchType || designId !== it.designId || score !== it.matchScore) {
-        await db.update(orderItems).set({ matchType, designId, matchScore: score }).where(eq(orderItems.id, it.id));
+      if (matchType !== it.matchType || designId !== it.designId || score !== it.matchScore || imgScore !== it.matchImageScore) {
+        await db
+          .update(orderItems)
+          .set({ matchType, designId, matchScore: score, matchImageScore: imgScore })
+          .where(eq(orderItems.id, it.id));
       }
     }
     let designStatus: string | null = null;

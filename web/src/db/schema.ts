@@ -161,6 +161,10 @@ export const orderItems = pgTable(
     designId: text("design_id").references(() => designs.id, { onDelete: "set null" }),
     matchType: matchTypeEnum("match_type").notNull().default("NONE"),
     matchScore: integer("match_score"),
+    // Độ giống ảnh mẫu eBay (%) khi gợi ý theo ảnh
+    matchImageScore: integer("match_image_score"),
+    // "Dấu vân tay" ảnh mẫu eBay (dHash 64 bit, dạng hex) để so ảnh giữa các đơn
+    imageHash: text("image_hash"),
     // Các design fulfill đã bấm "Không phải" để không gợi ý lại
     rejectedDesignIds: text("rejected_design_ids").array().notNull().default([]),
     // Phôi, màu, size để đi đơn (seller chọn lúc Get, fulfill sửa được)

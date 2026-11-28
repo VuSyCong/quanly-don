@@ -3,6 +3,25 @@ import { db, schema } from "./db";
 import { rematchOpenOrders } from "./matching";
 import { parseShipBy, shipRef } from "./shipby";
 
+/** Tính dấu ảnh eBay cho các sản phẩm get trước khi có tính năng so ảnh. */
+async function backfillImageHashes() {
+  const { orderItems } = schema;
+  const { hashImageUrl } = await import("./imagehash");
+  const rows = await db
+    .select({ id: orderItems.id, url: orderItems.imageUrl })
+    .from(orderItems)
+    .where(and(isNull(orderItems.imageHash), isNotNull(orderItems.imageUrl)));
+  let n = 0;
+  for (const r of rows) {
+    const h = await hashImageUrl(r.url!);
+    if (h) {
+      await db.update(orderItems).set({ imageHash: h }).where(eq(orderItems.id, r.id));
+      n++;
+    }
+  }
+  if (rows.length) console.log(`Đã tính dấu ảnh cho ${n}/${rows.length} sản phẩm`);
+}
+
 /** Tính hạn ship dạng thời điểm cho các đơn get trước khi có tính năng này. */
 async function backfillShipBy() {
   const { orders } = schema;
@@ -29,6 +48,7 @@ export function startupRematch() {
   setTimeout(async () => {
     try {
       await backfillShipBy();
+      await backfillImageHashes();
       const n = await rematchOpenOrders();
       console.log(`Đã ghép lại design cho ${n} đơn`);
     } catch (e) {

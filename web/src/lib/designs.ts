@@ -88,3 +88,11 @@ export async function ordersUsingDesign(designId: string, limit = 30) {
 }
 
 export { designs };
+
+/** Nhãn điểm gợi ý: "tiêu đề 55% · ảnh 94%". */
+export function matchScoreLabel(title: number | null, image: number | null) {
+  const parts = [];
+  if (title) parts.push(`tiêu đề ${title}%`);
+  if (image) parts.push(`ảnh ${image}%`);
+  return parts.join(" · ");
+}

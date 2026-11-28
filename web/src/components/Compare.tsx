@@ -20,6 +20,7 @@ export type CompareEntry = {
   designStatus: string | null;
   matchType: string;
   matchScore: number | null;
+  matchImageScore?: number | null;
   shirtColor: string | null;
   shirtHex: string | null;
   personalizationText: string | null;
@@ -306,7 +307,11 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
               Khách yêu cầu in: <strong>{e.personalizationText}</strong>
             </span>
           )}
-          {mode === "match" && <span className="badge warn">Design gợi ý · giống {e.matchScore ?? 0}%</span>}
+          {mode === "match" && (
+            <span className="badge warn">
+              Design gợi ý · {[e.matchScore ? `tiêu đề ${e.matchScore}%` : "", e.matchImageScore ? `ảnh ${e.matchImageScore}%` : ""].filter(Boolean).join(" · ")}
+            </span>
+          )}
           {mode === "check" && <span className="badge warn">Design chờ kiểm tra</span>}
           <span className="grow" />
           {done[e.key] ? (

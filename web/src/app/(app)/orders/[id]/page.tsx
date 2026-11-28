@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
 import { STATUS_LABEL, money } from "@/lib/format";
-import { MATCH_LABEL, canEditDesigns } from "@/lib/designs";
+import { MATCH_LABEL, canEditDesigns, matchScoreLabel } from "@/lib/designs";
 import { POSITIONS, fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne, unlinkDesign } from "./actions";
@@ -55,6 +55,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
       designStatus: it.design?.status ?? null,
       matchType: it.matchType,
       matchScore: it.matchScore,
+      matchImageScore: it.matchImageScore,
       shirtColor: it.color,
       shirtHex: colorHex(it.color),
       personalizationText: order.personalizationText,
@@ -160,7 +161,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                     </div>
                     <span className={`badge ${templateOnly ? "warn" : m.tone}`}>
                       {templateOnly ? "Có mẫu gốc, cần design riêng" : m.text}
-                      {it.matchType === "POSSIBLE" && it.matchScore ? ` · giống ${it.matchScore}%` : ""}
+                      {it.matchType === "POSSIBLE" ? ` · ${matchScoreLabel(it.matchScore, it.matchImageScore)}` : ""}
                     </span>
                   </div>
 

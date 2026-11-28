@@ -2,6 +2,7 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { matchOrder } from "@/lib/matching";
+import { ensureItemHashes } from "@/lib/imagehash";
 import { normalizeSize, sizeFromVariation } from "@/lib/sizes";
 import { parseShipBy, shipRef } from "@/lib/shipby";
 import { accountFromRequest, checkPageAccount, corsHeaders, json } from "@/lib/extkey";
@@ -130,6 +131,7 @@ export async function POST(req: Request) {
   // Ghép design ngay khi đơn về; lỗi ghép không làm hỏng việc get đơn
   let status = saved.status;
   try {
+    await ensureItemHashes(saved.id);
     await matchOrder(saved.id);
     const after = await db.query.orders.findFirst({ where: eq(orders.id, saved.id), columns: { status: true } });
     status = after?.status ?? status;

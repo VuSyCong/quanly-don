@@ -88,3 +88,10 @@ export async function pinkToken() {
   const s = await getPinkSettings();
   return s.token ? decrypt(s.token) : null;
 }
+
+export type MatchSettings = { titleStrong: number; titleWeak: number; image: number };
+export const DEFAULT_MATCH: MatchSettings = { titleStrong: 70, titleWeak: 30, image: 90 };
+
+export async function getMatchSettings(): Promise<MatchSettings> {
+  return { ...DEFAULT_MATCH, ...((await getSetting<Partial<MatchSettings>>("matching")) ?? {}) };
+}

@@ -4,7 +4,7 @@ import { db, schema } from "@/lib/db";
 import type { OrderStatus } from "@/db/schema";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
 import { STATUS_LABEL, money, timeAgo } from "@/lib/format";
-import { MATCH_LABEL, canEditDesigns } from "@/lib/designs";
+import { MATCH_LABEL, canEditDesigns, matchScoreLabel } from "@/lib/designs";
 import { CAN_SUBMIT, PRINTIFY_STATUS_LABEL, mergeKey } from "@/lib/fulfill";
 import { catalogForExtension, resolveVariant } from "@/lib/products";
 import { fileUrl } from "@/lib/storage";
@@ -38,6 +38,7 @@ const MERGEABLE: OrderStatus[] = ["NEW", "NO_DESIGN", "DESIGNING", "CHECKING", "
 
 type SP = {
   tab?: string;
+  src?: string;
   q?: string;
   acc?: string;
   from?: string;
@@ -99,7 +100,21 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     );
   }
 
-  const where = and(...base, ...(tab.statuses ? [inArray(orders.status, tab.statuses)] : []));
+  // Nguồn design (chỉ ở tab Cần design): chưa gửi ai / đã gửi PinkDesign / đang làm tay
+  const openPink = exists(
+    db
+      .select({ one: sql`1` })
+      .from(orderItems)
+      .innerJoin(schema.designRequests, eq(schema.designRequests.id, orderItems.designRequestId))
+      .where(and(eq(orderItems.orderId, orders.id), inArray(schema.designRequests.status, ["draft", "new", "todo", "doing", "pink_check", "inreview", "needfix"]))),
+  );
+  const SRC: Record<string, SQL> = {
+    none: and(inArray(orders.status, ["NEW", "NO_DESIGN"]), sql`not ${openPink}`)!,
+    pink: openPink,
+    manual: and(eq(orders.status, "DESIGNING"), sql`not ${openPink}`)!,
+  };
+  const srcCond = tab.key === "design" && sp.src && SRC[sp.src] ? [SRC[sp.src]] : [];
+  const where = and(...base, ...(tab.statuses ? [inArray(orders.status, tab.statuses)] : []), ...srcCond);
   const orderBy =
     sp.sort === "ship"
       ? [desc(orders.priority), sql`${orders.shipByAt} asc nulls last`]
@@ -126,6 +141,15 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     db.select({ status: orders.status, n: count() }).from(orders).where(and(...base)).groupBy(orders.status),
   ]);
   const countOf = new Map(statusCounts.map((c) => [c.status, c.n]));
+  const srcCount: Record<string, number> = {};
+  if (tab.key === "design")
+    for (const k of Object.keys(SRC)) {
+      const [{ n }] = await db
+        .select({ n: count() })
+        .from(orders)
+        .where(and(...base, inArray(orders.status, ["NEW", "NO_DESIGN", "DESIGNING"]), SRC[k]));
+      srcCount[k] = n;
+    }
   const tabCount = (t: (typeof TABS)[number]) =>
     t.statuses ? t.statuses.reduce((a, s) => a + (countOf.get(s) ?? 0), 0) : statusCounts.reduce((a, c) => a + c.n, 0);
 
@@ -173,6 +197,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         designStatus: it.design?.status ?? null,
         matchType: it.matchType,
         matchScore: it.matchScore,
+        matchImageScore: it.matchImageScore,
         shirtColor: it.color,
         shirtHex: colorHex(it.color),
         personalizationText: o.personalizationText,
@@ -227,8 +252,24 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         })}
       </nav>
 
+      {tab.key === "design" && (
+        <div className="chips">
+          {[
+            ["", "Tất cả"],
+            ["none", "Chưa gửi ai"],
+            ["pink", "Đã gửi PinkDesign"],
+            ["manual", "Đang làm tay"],
+          ].map(([k, t]) => (
+            <Link key={k} className={`chip ${(sp.src ?? "") === k ? "on" : ""}`} href={qs({ src: k || undefined, page: undefined })}>
+              {t} {k && <b>{srcCount[k] ?? 0}</b>}
+            </Link>
+          ))}
+        </div>
+      )}
+
       <form className="row filters" method="get">
         <input type="hidden" name="tab" value={tab.key} />
+        {sp.src && <input type="hidden" name="src" value={sp.src} />}
         <textarea
           name="q"
           rows={1}
@@ -373,6 +414,17 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   <td>
                     <span className={`badge ${st.tone}`}>{st.text}</span>
                     {o.holdReason && <div className="muted small">{o.holdReason}</div>}
+                    {(() => {
+                      if (!["NEW", "NO_DESIGN", "DESIGNING", "CHECKING"].includes(o.status)) return null;
+                      const reqs = o.items.map((it) => it.designRequest).filter(Boolean);
+                      if (reqs.length) {
+                        const err = reqs.some((r) => r!.error);
+                        const st = reqs[0]!.status ?? "new";
+                        const SHORT: Record<string, string> = { inreview: "Chờ kiểm tra", needfix: "Đang sửa", done: "Xong" };
+                        return <div className={`badge ${err ? "bad" : "blue"} small`} style={{ marginTop: 4 }}>Pink · {err ? "Lỗi" : SHORT[st] ?? "Đang làm"}</div>;
+                      }
+                      return o.status === "DESIGNING" ? <div className="badge small" style={{ marginTop: 4 }}>Làm tay</div> : null;
+                    })()}
                     {o.ebayCancel === "CANCELED" && f && <div className="badge bad">Còn đơn Printify!</div>}
                   </td>
                   <td className={`ship ${tone}`}>
@@ -436,7 +488,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                                   <div className="row" style={{ gap: 6 }}>
                                     <span className={`badge ${m.tone}`}>
                                       {m.text}
-                                      {it.matchType === "POSSIBLE" && it.matchScore ? ` · giống ${it.matchScore}%` : ""}
+                                      {it.matchType === "POSSIBLE" ? ` · ${matchScoreLabel(it.matchScore, it.matchImageScore)}` : ""}
                                     </span>
                                     {it.design && (
                                       <Link href={`/designs/${it.design.id}`}>

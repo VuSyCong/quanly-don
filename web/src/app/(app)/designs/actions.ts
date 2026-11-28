@@ -11,6 +11,7 @@ import { DESIGN_EDITORS, DESIGN_UPLOADERS, canEditDesigns, parseItemIds, setDesi
 import { matchOrder, rematchOpenOrders } from "@/lib/matching";
 import { UPLOAD_DIR, removeUpload } from "@/lib/storage";
 import { reportReview } from "@/lib/designreq";
+import { setSetting } from "@/lib/settings";
 
 const { designs, designFiles, orderItems } = schema;
 
@@ -130,4 +131,16 @@ export async function deleteDesign(formData: FormData) {
   for (const a of affected) await matchOrder(a.orderId);
   await logActivity(user.id, "design_delete", id);
   redirect("/designs");
+}
+
+/** Admin chỉnh các mốc ghép design rồi ghép lại các đơn đang chờ. */
+export async function saveMatchSettings(formData: FormData) {
+  const user = await requireUser(["ADMIN", "SUBADMIN"]);
+  const n = (k: string, d: number) => Math.min(100, Math.max(1, Math.round(Number(formData.get(k)) || d)));
+  const cfg = { titleStrong: n("titleStrong", 70), titleWeak: n("titleWeak", 30), image: n("image", 90) };
+  if (cfg.titleWeak > cfg.titleStrong) cfg.titleWeak = cfg.titleStrong;
+  await setSetting("matching", cfg);
+  await rematchOpenOrders();
+  await logActivity(user.id, "match_settings", undefined, cfg);
+  revalidatePath("/designs");
 }

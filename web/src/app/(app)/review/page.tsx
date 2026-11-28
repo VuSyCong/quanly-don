@@ -2,7 +2,7 @@ import Link from "next/link";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
-import { DESIGN_EDITORS } from "@/lib/designs";
+import { DESIGN_EDITORS, matchScoreLabel } from "@/lib/designs";
 import { PRE_PRODUCTION } from "@/lib/matching";
 import { POSITIONS, fileUrl, type DesignChecks } from "@/lib/storage";
 import { colorHex } from "@/lib/colors";
@@ -25,6 +25,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
         imageUrl: orderItems.imageUrl,
         color: orderItems.color,
         score: orderItems.matchScore,
+        imgScore: orderItems.matchImageScore,
         designId: orderItems.designId,
         ebayOrderId: orders.ebayOrderId,
       })
@@ -60,7 +61,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
         designId: d.id,
         title: it.title,
         imageUrl: it.imageUrl,
-        subtitle: `Item ${it.itemId} · ${g.length} đơn (${g.map((x) => x.ebayOrderId).slice(0, 3).join(", ")}${g.length > 3 ? "…" : ""}) · giống ${it.score ?? 0}%`,
+        subtitle: `Item ${it.itemId} · ${g.length} đơn (${g.map((x) => x.ebayOrderId).slice(0, 3).join(", ")}${g.length > 3 ? "…" : ""}) · ${matchScoreLabel(it.score, it.imgScore)}`,
         designTitle: `#${d.code} ${d.title}`,
         files: d.files.map((f) => ({
           label: POSITIONS[f.position] ?? f.position,

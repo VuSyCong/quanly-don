@@ -5,6 +5,8 @@ import { requireUser } from "@/lib/auth";
 import { DESIGN_STATUS_LABEL, DESIGN_UPLOADERS, canEditDesigns } from "@/lib/designs";
 import { fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
+import { getMatchSettings } from "@/lib/settings";
+import { saveMatchSettings } from "./actions";
 
 const PAGE_SIZE = 48;
 
@@ -30,6 +32,7 @@ export default async function DesignsPage({
   if (tab === "ACTIVE") conds.push(sp.scope === "order" ? sql`${designs.forOrderId} is not null` : isNull(designs.forOrderId));
   const tabCounts = await db.select({ status: designs.status, n: count() }).from(designs).groupBy(designs.status);
   const tabCount = new Map(tabCounts.map((t) => [t.status, t.n]));
+  const matchCfg = await getMatchSettings();
   const q = sp.q?.trim();
   if (q) {
     const code = /^#?\d{1,7}$/.test(q) ? Number(q.replace("#", "")) : null;
@@ -125,7 +128,8 @@ export default async function DesignsPage({
           })}
         </div>
 
-        <section className="card" style={{ alignSelf: "start" }}>
+        <div className="form" style={{ alignSelf: "start" }}>
+        <section className="card">
           <h2>Thêm design</h2>
           {!canEditDesigns(user.role) && (
             <p className="muted" style={{ marginTop: 0 }}>
@@ -134,6 +138,30 @@ export default async function DesignsPage({
           )}
           <DesignUpload mode="new" openAfter />
         </section>
+        {(user.role === "ADMIN" || user.role === "SUBADMIN") && (
+          <section className="card">
+            <h2>Cài đặt ghép design</h2>
+            <form action={saveMatchSettings} className="form">
+              <p className="muted" style={{ margin: 0 }}>
+                Đơn mới: trùng Item ID là khớp chắc chắn. Còn lại web gợi ý (cần xác nhận) khi đạt một trong các mốc sau.
+              </p>
+              <label>
+                Tiêu đề giống từ (%)
+                <input name="titleStrong" type="number" min={1} max={100} defaultValue={matchCfg.titleStrong} />
+              </label>
+              <label>
+                Hoặc tiêu đề giống từ (%) và ảnh eBay giống
+                <input name="titleWeak" type="number" min={1} max={100} defaultValue={matchCfg.titleWeak} />
+              </label>
+              <label>
+                Ảnh eBay giống từ (%) (so với đơn đã có design)
+                <input name="image" type="number" min={1} max={100} defaultValue={matchCfg.image} />
+              </label>
+              <button className="btn secondary">Lưu và ghép lại đơn đang chờ</button>
+            </form>
+          </section>
+        )}
+        </div>
       </div>
 
       {pages > 1 && (
