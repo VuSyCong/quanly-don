@@ -16,9 +16,9 @@ export function money(value: unknown, currency?: string | null) {
 }
 
 export const STATUS_LABEL: Record<string, { text: string; tone: string }> = {
-  NEW: { text: "Mới", tone: "blue" },
-  NO_DESIGN: { text: "Chưa có design", tone: "" },
-  DESIGNING: { text: "Đang làm design", tone: "" },
+  NEW: { text: "Chờ xác nhận design", tone: "warn" },
+  NO_DESIGN: { text: "Chưa có design", tone: "bad" },
+  DESIGNING: { text: "Đang làm design", tone: "blue" },
   CHECKING: { text: "Chờ kiểm tra", tone: "warn" },
   READY: { text: "Đủ điều kiện", tone: "good" },
   DRAFTED: { text: "Đã tạo nháp", tone: "blue" },

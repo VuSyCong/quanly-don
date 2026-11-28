@@ -44,6 +44,15 @@ export const orderStatusEnum = pgEnum("order_status", [
 ]);
 export type OrderStatus = (typeof orderStatusEnum.enumValues)[number];
 
+export const designStatusEnum = pgEnum("design_status", ["CHECKING", "ACTIVE", "REJECTED", "ARCHIVED"]);
+export type DesignStatus = (typeof designStatusEnum.enumValues)[number];
+
+// Cách sản phẩm trong đơn được ghép với design
+// EXACT: trùng Item ID · POSSIBLE: tiêu đề giống, chờ fulfill xác nhận · CONFIRMED: fulfill đã xác nhận
+// ORDER: design làm riêng cho đơn (cá nhân hoá) · NONE: chưa có design
+export const matchTypeEnum = pgEnum("match_type", ["EXACT", "POSSIBLE", "CONFIRMED", "ORDER", "NONE"]);
+export type MatchType = (typeof matchTypeEnum.enumValues)[number];
+
 export const users = pgTable("users", {
   id: id(),
   email: text("email").notNull().unique(),
@@ -141,8 +150,73 @@ export const orderItems = pgTable(
     variation: text("variation"),
     quantity: integer("quantity").notNull().default(1),
     price: numeric("price", { precision: 12, scale: 2 }),
+    designId: text("design_id").references(() => designs.id, { onDelete: "set null" }),
+    matchType: matchTypeEnum("match_type").notNull().default("NONE"),
+    matchScore: integer("match_score"),
+    // Các design fulfill đã bấm "Không phải" để không gợi ý lại
+    rejectedDesignIds: text("rejected_design_ids").array().notNull().default([]),
   },
-  (t) => [index("order_items_order_idx").on(t.orderId), index("order_items_item_idx").on(t.itemId)],
+  (t) => [
+    index("order_items_order_idx").on(t.orderId),
+    index("order_items_item_idx").on(t.itemId),
+    index("order_items_match_idx").on(t.matchType),
+  ],
+);
+
+// Thư viện design
+export const designs = pgTable(
+  "designs",
+  {
+    id: id(),
+    code: integer("code").generatedAlwaysAsIdentity(),
+    title: text("title").notNull(),
+    note: text("note"),
+    status: designStatusEnum("status").notNull().default("ACTIVE"),
+    // Design làm riêng cho một đơn (cá nhân hoá): không dùng để ghép đơn khác
+    forOrderId: text("for_order_id").references(() => orders.id, { onDelete: "set null" }),
+    createdBy: text("created_by").references(() => users.id),
+    checkedBy: text("checked_by").references(() => users.id),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("designs_status_idx").on(t.status)],
+);
+
+export const designFiles = pgTable(
+  "design_files",
+  {
+    id: id(),
+    designId: text("design_id")
+      .notNull()
+      .references(() => designs.id, { onDelete: "cascade" }),
+    // Vị trí in: FRONT, BACK, SLEEVE_L, SLEEVE_R, OTHER
+    position: text("position").notNull().default("FRONT"),
+    fileName: text("file_name").notNull(),
+    storagePath: text("storage_path").notNull(),
+    previewPath: text("preview_path"),
+    mime: text("mime"),
+    sizeBytes: integer("size_bytes"),
+    width: integer("width"),
+    height: integer("height"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("design_files_design_idx").on(t.designId)],
+);
+
+// Item ID eBay dùng design nào. Một Item ID chỉ gắn với một design.
+export const designItems = pgTable(
+  "design_items",
+  {
+    itemId: text("item_id").primaryKey(),
+    designId: text("design_id")
+      .notNull()
+      .references(() => designs.id, { onDelete: "cascade" }),
+    // Tiêu đề listing lúc gắn, để ghép theo tiêu đề tốt hơn
+    title: text("title"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("design_items_design_idx").on(t.designId)],
 );
 
 export const activityLogs = pgTable(
@@ -181,5 +255,21 @@ export const ordersRelations = relations(orders, ({ one, many }) => ({
 
 export const orderItemsRelations = relations(orderItems, ({ one }) => ({
   order: one(orders, { fields: [orderItems.orderId], references: [orders.id] }),
+  design: one(designs, { fields: [orderItems.designId], references: [designs.id] }),
+}));
+
+export const designsRelations = relations(designs, ({ one, many }) => ({
+  files: many(designFiles),
+  items: many(designItems),
+  creator: one(users, { fields: [designs.createdBy], references: [users.id] }),
+  forOrder: one(orders, { fields: [designs.forOrderId], references: [orders.id] }),
+}));
+
+export const designFilesRelations = relations(designFiles, ({ one }) => ({
+  design: one(designs, { fields: [designFiles.designId], references: [designs.id] }),
+}));
+
+export const designItemsRelations = relations(designItems, ({ one }) => ({
+  design: one(designs, { fields: [designItems.designId], references: [designs.id] }),
 }));
 

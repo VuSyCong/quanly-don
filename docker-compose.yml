@@ -19,7 +19,10 @@ services:
     environment:
       DATABASE_URL: postgres://qld:${DB_PASSWORD}@db:5432/qld
       SESSION_SECRET: ${SESSION_SECRET}
+      UPLOAD_DIR: /data/uploads
       TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - uploads:/data/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -41,5 +44,6 @@ services:
 
 volumes:
   dbdata:
+  uploads:
   caddydata:
   caddyconfig:

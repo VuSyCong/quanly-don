@@ -41,7 +41,8 @@ export default async function OrdersPage({
   }
   const where = conds.length ? and(...conds) : undefined;
 
-  const [rows, [{ total }], accounts] = await Promise.all([
+  const scope = allowed ? (allowed.length ? inArray(orders.accountId, allowed) : sql`false`) : undefined;
+  const [rows, [{ total }], accounts, statusCounts] = await Promise.all([
     db.query.orders.findMany({
       where,
       orderBy: [desc(orders.createdAt)],
@@ -55,7 +56,15 @@ export default async function OrdersPage({
       .from(ebayAccounts)
       .where(allowed ? (allowed.length ? inArray(ebayAccounts.id, allowed) : sql`false`) : undefined)
       .orderBy(asc(ebayAccounts.name)),
+    db.select({ status: orders.status, n: count() }).from(orders).where(scope).groupBy(orders.status),
   ]);
+  const countOf = new Map(statusCounts.map((c) => [c.status, c.n]));
+  const chips: [string, string][] = [
+    ["NEW", "Chờ xác nhận design"],
+    ["NO_DESIGN", "Chưa có design"],
+    ["DESIGNING", "Đang làm design"],
+    ["READY", "Đủ điều kiện đi đơn"],
+  ];
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const link = (p: number) => `/orders?${new URLSearchParams({ ...sp, page: String(p) } as Record<string, string>)}`;
 
@@ -65,6 +74,17 @@ export default async function OrdersPage({
         <h1>Đơn hàng</h1>
         <p className="muted">{total} đơn{user.role === "SELLER" ? " từ các acc của bạn" : ""}</p>
       </header>
+
+      <div className="chips">
+        <Link className={`chip ${!sp.status ? "on" : ""}`} href="/orders">
+          Tất cả
+        </Link>
+        {chips.map(([k, t]) => (
+          <Link key={k} className={`chip ${sp.status === k ? "on" : ""}`} href={`/orders?status=${k}`}>
+            {t} <b>{countOf.get(k as OrderStatus) ?? 0}</b>
+          </Link>
+        ))}
+      </div>
 
       <form className="row" method="get">
         <input name="q" defaultValue={sp.q} placeholder="Mã đơn, tên khách, Item ID, tiêu đề…" style={{ width: 280 }} />

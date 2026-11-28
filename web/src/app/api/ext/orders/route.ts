@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
+import { matchOrder } from "@/lib/matching";
 import { accountFromRequest, checkPageAccount, corsHeaders, json } from "@/lib/extkey";
 
 export async function OPTIONS() {
@@ -108,5 +109,14 @@ export async function POST(req: Request) {
     return row;
   });
 
-  return json({ ok: true, created: !existing, orderId: saved.id, status: saved.status });
+  // Ghép design ngay khi đơn về; lỗi ghép không làm hỏng việc get đơn
+  let status = saved.status;
+  try {
+    await matchOrder(saved.id);
+    const after = await db.query.orders.findFirst({ where: eq(orders.id, saved.id), columns: { status: true } });
+    status = after?.status ?? status;
+  } catch (e) {
+    console.error("matchOrder", e);
+  }
+  return json({ ok: true, created: !existing, orderId: saved.id, status });
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { requireUser, isAdminLike } from "@/lib/auth";
+import { canEditDesigns } from "@/lib/designs";
 import { logout } from "../login/actions";
 
 const ROLE_LABEL = { ADMIN: "Admin", SUBADMIN: "Admin phụ", SELLER: "Seller", FULFILL: "Fulfill" } as const;
@@ -16,6 +17,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           {ROLE_LABEL[user.role]} · {user.name}
         </span>
         <Link href="/orders">Đơn hàng</Link>
+        {canEditDesigns(user.role) && <Link href="/designs">Thư viện design</Link>}
         {admin && (
           <>
             <span className="sep" />

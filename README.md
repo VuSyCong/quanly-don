@@ -14,7 +14,7 @@ cd ~/quanly-don
 Sau đó mở `https://52-220-175-10.sslip.io/setup` để tạo tài khoản admin (chỉ làm được 1 lần).
 
 Cập nhật khi có code mới: `./scripts/update.sh`
-Sao lưu database: `./scripts/backup.sh`
+Sao lưu database: `./scripts/backup.sh` (file design nằm trong volume `uploads`, được sao lưu theo snapshot tự động của Lightsail)
 Xem log khi lỗi: `docker compose logs --tail=100 web`
 Khởi động lại: `docker compose restart web`
 
