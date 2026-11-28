@@ -1,0 +1,183 @@
+// Cơ sở dữ liệu giai đoạn 1: người dùng, acc eBay, đơn hàng, nhật ký.
+import { relations } from "drizzle-orm";
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
+
+const id = () =>
+  text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID());
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
+
+export const roleEnum = pgEnum("role", ["ADMIN", "SUBADMIN", "SELLER", "FULFILL"]);
+export type Role = (typeof roleEnum.enumValues)[number];
+
+export const orderStatusEnum = pgEnum("order_status", [
+  "NEW",
+  "NO_DESIGN",
+  "DESIGNING",
+  "CHECKING",
+  "READY",
+  "DRAFTED",
+  "PRODUCING",
+  "TRACKED",
+  "ADDED",
+  "DONE",
+  "ON_HOLD",
+  "FAILED",
+  "CANCELLED",
+]);
+export type OrderStatus = (typeof orderStatusEnum.enumValues)[number];
+
+export const users = pgTable("users", {
+  id: id(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  role: roleEnum("role").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+// Người fulfill được phân công cho những seller nào
+export const fulfillAssignments = pgTable(
+  "fulfill_assignments",
+  {
+    fulfillId: text("fulfill_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sellerId: text("seller_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.fulfillId, t.sellerId] })],
+);
+
+export const ebayAccounts = pgTable("ebay_accounts", {
+  id: id(),
+  // Tên user eBay, phải trùng với tên hiển thị trên Seller Hub
+  name: text("name").notNull().unique(),
+  note: text("note"),
+  sellerId: text("seller_id")
+    .notNull()
+    .references(() => users.id),
+  // Chỉ lưu bản băm của khoá tiện ích, không lưu khoá gốc
+  keyHash: text("key_hash").notNull().unique(),
+  keyLast4: text("key_last4").notNull(),
+  active: boolean("active").notNull().default(true),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: id(),
+    ebayOrderId: text("ebay_order_id").notNull().unique(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ebayAccounts.id),
+    salesRecord: text("sales_record"),
+    soldDate: text("sold_date"),
+    paidDate: text("paid_date"),
+    shipBy: text("ship_by"),
+    buyerName: text("buyer_name"),
+    buyerUsername: text("buyer_username"),
+    shipName: text("ship_name"),
+    address1: text("address1"),
+    address2: text("address2"),
+    city: text("city"),
+    state: text("state"),
+    postalCode: text("postal_code"),
+    country: text("country"),
+    phone: text("phone"),
+    shippingService: text("shipping_service"),
+    orderTotal: numeric("order_total", { precision: 12, scale: 2 }),
+    earnings: numeric("earnings", { precision: 12, scale: 2 }),
+    currency: text("currency"),
+    buyerNote: text("buyer_note"),
+    personalized: boolean("personalized").notNull().default(false),
+    personalizationText: text("personalization_text"),
+    status: orderStatusEnum("status").notNull().default("NEW"),
+    priority: boolean("priority").notNull().default(false),
+    raw: jsonb("raw"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("orders_account_created_idx").on(t.accountId, t.createdAt), index("orders_status_idx").on(t.status)],
+);
+
+export const orderItems = pgTable(
+  "order_items",
+  {
+    id: id(),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    itemId: text("item_id").notNull(),
+    transactionId: text("transaction_id"),
+    variationId: text("variation_id"),
+    title: text("title").notNull(),
+    imageUrl: text("image_url"),
+    variation: text("variation"),
+    quantity: integer("quantity").notNull().default(1),
+    price: numeric("price", { precision: 12, scale: 2 }),
+  },
+  (t) => [index("order_items_order_idx").on(t.orderId), index("order_items_item_idx").on(t.itemId)],
+);
+
+export const activityLogs = pgTable(
+  "activity_logs",
+  {
+    id: id(),
+    userId: text("user_id").references(() => users.id),
+    action: text("action").notNull(),
+    target: text("target"),
+    detail: jsonb("detail"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("activity_logs_created_idx").on(t.createdAt)],
+);
+
+export const usersRelations = relations(users, ({ many }) => ({
+  accounts: many(ebayAccounts),
+  fulfillAssigned: many(fulfillAssignments, { relationName: "fulfill" }),
+  sellerAssigned: many(fulfillAssignments, { relationName: "seller" }),
+}));
+
+export const fulfillAssignmentsRelations = relations(fulfillAssignments, ({ one }) => ({
+  fulfill: one(users, { fields: [fulfillAssignments.fulfillId], references: [users.id], relationName: "fulfill" }),
+  seller: one(users, { fields: [fulfillAssignments.sellerId], references: [users.id], relationName: "seller" }),
+}));
+
+export const ebayAccountsRelations = relations(ebayAccounts, ({ one, many }) => ({
+  seller: one(users, { fields: [ebayAccounts.sellerId], references: [users.id] }),
+  orders: many(orders),
+}));
+
+export const ordersRelations = relations(orders, ({ one, many }) => ({
+  account: one(ebayAccounts, { fields: [orders.accountId], references: [ebayAccounts.id] }),
+  items: many(orderItems),
+}));
+
+export const orderItemsRelations = relations(orderItems, ({ one }) => ({
+  order: one(orders, { fields: [orderItems.orderId], references: [orders.id] }),
+}));
+

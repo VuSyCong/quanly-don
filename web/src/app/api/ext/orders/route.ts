@@ -1,0 +1,113 @@
+import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { accountFromRequest, corsHeaders, json } from "@/lib/extkey";
+
+export async function OPTIONS() {
+  return new Response(null, { status: 204, headers: corsHeaders });
+}
+
+const str = z.string().trim().max(2000).nullish();
+const num = z.number().finite().nullish();
+
+const itemSchema = z.object({
+  itemId: z.string().min(1).max(40),
+  transactionId: str,
+  variationId: str,
+  title: z.string().max(500),
+  imageUrl: str,
+  variation: str,
+  quantity: z.number().int().min(1).max(999).default(1),
+  price: num,
+});
+
+const orderSchema = z.object({
+  pageAccount: z.string().optional(),
+  ebayOrderId: z.string().min(5).max(40),
+  salesRecord: str,
+  soldDate: str,
+  paidDate: str,
+  shipBy: str,
+  buyerName: str,
+  buyerUsername: str,
+  shipName: str,
+  address1: str,
+  address2: str,
+  city: str,
+  state: str,
+  postalCode: str,
+  country: str,
+  phone: str,
+  shippingService: str,
+  orderTotal: num,
+  earnings: num,
+  currency: z.string().max(10).nullish(),
+  buyerNote: str,
+  items: z.array(itemSchema).min(1).max(50),
+  raw: z.unknown().optional(),
+});
+
+/** Ghi chú dạng "Personalization: ... Text: <nội dung>" → lấy phần nội dung khách muốn in. */
+function parsePersonalization(note?: string | null) {
+  if (!note || !/personali[sz]ation/i.test(note)) return { personalized: false, text: null };
+  const m = note.match(/Text:\s*([\s\S]+)$/i);
+  return { personalized: true, text: m ? m[1].trim() : null };
+}
+
+/** Trang Order details: tiện ích gửi đầy đủ đơn khi seller bấm Get. Gọi lại thì cập nhật, không tạo trùng. */
+export async function POST(req: Request) {
+  const account = await accountFromRequest(req);
+  if (!account) return json({ error: "Khoá không đúng hoặc acc đã bị khoá." }, 401);
+
+  const parsed = orderSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return json({ error: "Dữ liệu đơn không hợp lệ.", detail: parsed.error.issues.slice(0, 5) }, 400);
+  }
+  const { items, pageAccount, raw, ...o } = parsed.data;
+  if (pageAccount && pageAccount.toLowerCase() !== account.name.toLowerCase()) {
+    return json({ error: `Trình duyệt đang đăng nhập ${pageAccount}, nhưng tiện ích cài cho ${account.name}.`, mismatch: true }, 409);
+  }
+
+  const { orders, orderItems, ebayAccounts, activityLogs } = schema;
+  const existing = await db.query.orders.findFirst({ where: eq(orders.ebayOrderId, o.ebayOrderId) });
+  if (existing && existing.accountId !== account.id) {
+    return json({ error: "Đơn này đã được get từ một acc khác." }, 409);
+  }
+
+  const p = parsePersonalization(o.buyerNote);
+  const money = (n: number | null | undefined) => (n === null || n === undefined ? null : n.toFixed(2));
+  const data = {
+    ...o,
+    orderTotal: money(o.orderTotal),
+    earnings: money(o.earnings),
+    personalized: p.personalized,
+    personalizationText: p.text,
+    raw: raw ?? null,
+  };
+
+  const saved = await db.transaction(async (tx) => {
+    const [row] = existing
+      ? await tx.update(orders).set(data).where(eq(orders.id, existing.id)).returning()
+      : await tx.insert(orders).values({ ...data, accountId: account.id }).returning();
+
+    // Sản phẩm: khớp theo Item ID + transaction ID; cập nhật nếu đã có, thêm nếu chưa
+    const current = await tx.select().from(orderItems).where(eq(orderItems.orderId, row.id));
+    for (const it of items) {
+      const values = { ...it, price: money(it.price) };
+      const match = current.find(
+        (c) => c.itemId === it.itemId && (c.transactionId ?? null) === (it.transactionId ?? null),
+      );
+      if (match) await tx.update(orderItems).set(values).where(eq(orderItems.id, match.id));
+      else await tx.insert(orderItems).values({ ...values, orderId: row.id });
+    }
+    await tx.update(ebayAccounts).set({ lastSeenAt: new Date() }).where(eq(ebayAccounts.id, account.id));
+    await tx.insert(activityLogs).values({
+      action: existing ? "ext_order_update" : "ext_order_create",
+      target: row.id,
+      detail: { account: account.name, ebayOrderId: o.ebayOrderId },
+    });
+    return row;
+  });
+
+  return json({ ok: true, created: !existing, orderId: saved.id, status: saved.status });
+}
