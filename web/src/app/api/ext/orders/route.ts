@@ -91,6 +91,7 @@ export async function POST(req: Request) {
     personalized: p.personalized,
     personalizationText: p.text,
     shipByAt: parseShipBy(o.shipBy, shipRef(o.soldDate, existing?.createdAt)),
+    soldAt: shipRef(o.soldDate, existing?.createdAt),
     raw: raw ?? null,
   };
 

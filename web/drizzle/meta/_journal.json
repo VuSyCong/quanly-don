@@ -64,6 +64,13 @@
       "when": 1795864031406,
       "tag": "0008_design_import",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795864739205,
+      "tag": "0009_sold_at",
+      "breakpoints": true
     }
   ]
 }

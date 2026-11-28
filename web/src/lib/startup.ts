@@ -48,6 +48,9 @@ export function startupRematch() {
   setTimeout(async () => {
     try {
       await backfillShipBy();
+      // Ngày bán dạng thời điểm cho đơn cũ (lọc doanh thu)
+      const rows = await db.select({ id: schema.orders.id, soldDate: schema.orders.soldDate, createdAt: schema.orders.createdAt }).from(schema.orders).where(isNull(schema.orders.soldAt));
+      for (const r of rows) await db.update(schema.orders).set({ soldAt: shipRef(r.soldDate, r.createdAt) }).where(eq(schema.orders.id, r.id));
       await backfillImageHashes();
       // Phiên nhập design đang chạy dở trước khi khởi động lại → chạy tiếp
       const { kickImportWorker } = await import("./importer");

@@ -223,3 +223,14 @@ th .iconbtn { border: 1px solid #c9cdd4; background: #fff; border-radius: 6px; h
 .bad-text { color: #b42318; }
 .good-text { color: #067647; }
 ul.plain { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.kpi { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.kpi .lbl { font-size: 13px; color: #6b7280; }
+.kpi .val { font-size: 24px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi .sub { font-size: 12px; color: #6b7280; margin-top: 2px; }
+.kpi.empty .val { color: #9aa0aa; }
+.chartwrap .legend { display: flex; gap: 16px; font-size: 13px; color: #3c4350; margin-bottom: 6px; }
+.chartwrap i, .charttip i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.charttip { position: absolute; top: 4px; transform: translateX(-50%); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.08); pointer-events: none; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.neg { color: #b42318; }

@@ -23,6 +23,7 @@ const ICONS = {
     </>
   ),
   bolt: <path {...P} d="M13 3L5 13h6l-1 8 8-10h-6z" />,
+  chart: <path {...P} d="M4 20V10M10 20V4M16 20v-7M21 20H3" />,
   users: (
     <>
       <circle {...P} cx="9" cy="8" r="3.2" />

@@ -16,6 +16,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     : [{ n: 0 }];
 
   const items: NavItem[] = [{ href: "/orders", match: "/orders", label: "Đơn hàng", icon: "truck" }];
+  if (admin || user.role === "SELLER") items.push({ href: "/dashboard", match: "/dashboard", label: "Doanh thu", icon: "chart" });
   if (canUploadDesigns(user.role))
     items.push({ href: checking ? "/designs?tab=CHECKING" : "/designs", match: "/designs", label: "Thư viện design", icon: "image", count: checking });
   if (canEditDesigns(user.role)) items.push({ href: "/review", match: "/review", label: "Duyệt lướt", icon: "bolt" });

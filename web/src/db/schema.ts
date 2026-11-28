@@ -107,6 +107,8 @@ export const orders = pgTable(
       .references(() => ebayAccounts.id),
     salesRecord: text("sales_record"),
     soldDate: text("sold_date"),
+    // Ngày bán dạng thời điểm (tính từ soldDate, không đọc được thì lấy lúc get đơn) để lọc doanh thu
+    soldAt: timestamp("sold_at", { withTimezone: true }),
     paidDate: text("paid_date"),
     shipBy: text("ship_by"),
     buyerName: text("buyer_name"),
@@ -140,7 +142,11 @@ export const orders = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("orders_account_created_idx").on(t.accountId, t.createdAt), index("orders_status_idx").on(t.status)],
+  (t) => [
+    index("orders_account_created_idx").on(t.accountId, t.createdAt),
+    index("orders_status_idx").on(t.status),
+    index("orders_sold_at_idx").on(t.soldAt),
+  ],
 );
 
 export const orderItems = pgTable(
