@@ -1,10 +1,10 @@
+import { ROLE_LABEL } from "@/lib/format";
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { saveAssignments, toggleActive } from "./actions";
 import { CreateUserForm, ResetPasswordForm } from "./forms";
 
-const ROLE_LABEL = { ADMIN: "Admin", SUBADMIN: "Admin phụ", SELLER: "Seller", FULFILL: "Fulfill" } as const;
 
 export default async function UsersPage() {
   const me = await requireUser(["ADMIN", "SUBADMIN"]);
@@ -44,6 +44,7 @@ export default async function UsersPage() {
                   <td className="muted">
                     {u.role === "SELLER" && `${u.accounts.length} acc eBay`}
                     {u.role === "FULFILL" && `${u.fulfillAssigned.length} seller`}
+                    {u.role === "DESIGNER" && "Đơn cần design"}
                   </td>
                   <td>
                     <form action={toggleActive} className="row">

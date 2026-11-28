@@ -33,7 +33,8 @@ export const isAdminLike = (role: Role) => role === "ADMIN" || role === "SUBADMI
  * null = được xem tất cả (admin, admin phụ); seller: acc của mình; fulfill: acc của seller được phân công.
  */
 export async function allowedAccountIds(user: { id: string; role: Role }): Promise<string[] | null> {
-  if (isAdminLike(user.role)) return null;
+  // Admin, admin phụ và designer xem được mọi acc (designer bị ẩn địa chỉ, tiền ở giao diện)
+  if (isAdminLike(user.role) || user.role === "DESIGNER") return null;
   let sellerIds: string[] = [user.id];
   if (user.role === "FULFILL") {
     const rows = await db

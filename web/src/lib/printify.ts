@@ -77,3 +77,5 @@ export const variants = (bp: number, pp: number) =>
 export const createOrder = (shopId: number, body: unknown) =>
   pfetch<{ id: string }>(`/shops/${shopId}/orders.json`, { method: "POST", body });
 export const getOrder = (shopId: number, id: string) => pfetch<POrder>(`/shops/${shopId}/orders/${id}.json`);
+export const cancelOrder = (shopId: number, id: string) =>
+  pfetch<POrder>(`/shops/${shopId}/orders/${id}/cancel.json`, { method: "POST", body: {} });

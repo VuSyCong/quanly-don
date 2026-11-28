@@ -20,6 +20,7 @@ export function CreateUserForm({ allowAdminRoles }: { allowAdminRoles: boolean }
         <select name="role" defaultValue="SELLER">
           <option value="SELLER">Seller</option>
           <option value="FULFILL">Fulfill</option>
+          <option value="DESIGNER">Designer (chỉ làm design, không thấy địa chỉ/tiền)</option>
           {allowAdminRoles && <option value="SUBADMIN">Admin phụ</option>}
           {allowAdminRoles && <option value="ADMIN">Admin</option>}
         </select>

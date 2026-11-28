@@ -25,7 +25,10 @@
       cell.appendChild(b);
     }
     const k = known[id];
-    if (k) {
+    if (k && (k.status === "ON_HOLD" || k.status === "CANCELLED")) {
+      b.textContent = (Q.STATUS[k.status] || k.status) + (k.hold ? " · " + k.hold : "");
+      b.className = "qld-badge qld-badge-warn";
+    } else if (k) {
       b.textContent = "Đã get · " + (Q.STATUS[k.status] || k.status);
       b.className = "qld-badge qld-badge-ok";
     } else {
@@ -63,14 +66,47 @@
     }
   }
 
+  // Chữ hiển thị của đơn, bỏ qua menu thao tác (menu luôn có chữ "Cancel order") và nhãn của tiện ích
+  function visibleText(id) {
+    let out = "";
+    for (const tr of rowsOfOrder(id)) {
+      const w = document.createTreeWalker(tr, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = w.nextNode())) {
+        const p = n.parentElement;
+        if (!p || p.closest('.fake-menu-button__menu, [role="menu"], .clipped, .qld-badge, .qld-track, button, script, style')) continue;
+        out += " " + n.textContent;
+      }
+    }
+    return out.replace(/\s+/g, " ");
+  }
+
+  /** Đọc trạng thái huỷ trên eBay: khách yêu cầu huỷ / đơn đã huỷ. Ưu tiên ô trạng thái đơn (.order-status). */
+  function cancelState(id) {
+    const status = rowsOfOrder(id)
+      .map((tr) => [...tr.querySelectorAll(".order-status")].map((e) => e.textContent).join(" "))
+      .join(" ")
+      .trim();
+    const requested = /cancell?ation request(ed)?|request(ed)? to cancel|cancel request(ed)?/i;
+    if (requested.test(status)) return "REQUESTED";
+    if (/^(order )?(canceled|cancelled)\b/i.test(status)) return "CANCELED";
+    if (requested.test(visibleText(id))) return "REQUESTED";
+    return null;
+  }
+
   async function scan() {
     const rows = orderRows();
     const ids = rows.map(idOf);
-    const key = ids.join(",");
+    const cancels = {};
+    for (const id of ids) {
+      const c = cancelState(id);
+      if (c) cancels[id] = c;
+    }
+    const key = ids.join(",") + "|" + JSON.stringify(cancels);
     if (key !== lastKey) {
       lastKey = key;
       if (!ids.length) return;
-      const r = await Q.api("/api/ext/known", { pageAccount: Q.pageAccount(), orderIds: ids });
+      const r = await Q.api("/api/ext/known", { pageAccount: Q.pageAccount(), orderIds: ids, cancels });
       if (r && r.status === 409) return Q.banner(r.data.error);
       if (!r || !r.ok) {
         lastKey = "";

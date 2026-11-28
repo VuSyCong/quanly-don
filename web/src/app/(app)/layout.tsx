@@ -1,14 +1,20 @@
 import Link from "next/link";
+import { ROLE_LABEL } from "@/lib/format";
 import type { ReactNode } from "react";
 import { requireUser, isAdminLike } from "@/lib/auth";
-import { canEditDesigns } from "@/lib/designs";
+import { canEditDesigns, canUploadDesigns } from "@/lib/designs";
+import { count, eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
 import { logout } from "../login/actions";
 
-const ROLE_LABEL = { ADMIN: "Admin", SUBADMIN: "Admin phụ", SELLER: "Seller", FULFILL: "Fulfill" } as const;
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
   const admin = isAdminLike(user.role);
+  // Số design chờ kiểm tra hiện cạnh menu để fulfill biết có việc
+  const [{ n: checking }] = canEditDesigns(user.role)
+    ? await db.select({ n: count() }).from(schema.designs).where(eq(schema.designs.status, "CHECKING"))
+    : [{ n: 0 }];
   return (
     <div className="shell">
       <nav className={`nav ${admin ? "admin" : ""}`} aria-label="Menu chính">
@@ -17,7 +23,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           {ROLE_LABEL[user.role]} · {user.name}
         </span>
         <Link href="/orders">Đơn hàng</Link>
-        {canEditDesigns(user.role) && <Link href="/designs">Thư viện design</Link>}
+        {canUploadDesigns(user.role) && (
+          <Link href={checking ? "/designs?tab=CHECKING" : "/designs"}>
+            Thư viện design{checking > 0 && <span className="navcount">{checking}</span>}
+          </Link>
+        )}
+        {canEditDesigns(user.role) && <Link href="/review">Duyệt lướt</Link>}
         {admin && (
           <>
             <span className="sep" />

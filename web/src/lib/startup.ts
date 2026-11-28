@@ -1,4 +1,20 @@
+import { eq, isNotNull, isNull, and } from "drizzle-orm";
+import { db, schema } from "./db";
 import { rematchOpenOrders } from "./matching";
+import { parseShipBy, shipRef } from "./shipby";
+
+/** Tính hạn ship dạng thời điểm cho các đơn get trước khi có tính năng này. */
+async function backfillShipBy() {
+  const { orders } = schema;
+  const rows = await db
+    .select({ id: orders.id, shipBy: orders.shipBy, soldDate: orders.soldDate, createdAt: orders.createdAt })
+    .from(orders)
+    .where(and(isNull(orders.shipByAt), isNotNull(orders.shipBy)));
+  for (const r of rows) {
+    const at = parseShipBy(r.shipBy, shipRef(r.soldDate, r.createdAt));
+    if (at) await db.update(orders).set({ shipByAt: at }).where(eq(orders.id, r.id));
+  }
+}
 
 const g = globalThis as unknown as { __qldStarted?: boolean };
 
@@ -12,6 +28,7 @@ export function startupRematch() {
   g.__qldStarted = true;
   setTimeout(async () => {
     try {
+      await backfillShipBy();
       const n = await rematchOpenOrders();
       console.log(`Đã ghép lại design cho ${n} đơn`);
     } catch (e) {

@@ -24,7 +24,7 @@ const updatedAt = () =>
     .defaultNow()
     .$onUpdate(() => new Date());
 
-export const roleEnum = pgEnum("role", ["ADMIN", "SUBADMIN", "SELLER", "FULFILL"]);
+export const roleEnum = pgEnum("role", ["ADMIN", "SUBADMIN", "SELLER", "FULFILL", "DESIGNER"]);
 export type Role = (typeof roleEnum.enumValues)[number];
 
 export const orderStatusEnum = pgEnum("order_status", [
@@ -128,6 +128,14 @@ export const orders = pgTable(
     personalizationText: text("personalization_text"),
     status: orderStatusEnum("status").notNull().default("NEW"),
     priority: boolean("priority").notNull().default(false),
+    // Hạn ship dạng thời điểm (tính từ chữ "Dec 4 at 11:59pm PST")
+    shipByAt: timestamp("ship_by_at", { withTimezone: true }),
+    // Tạm giữ: lý do + trạng thái trước đó để khôi phục
+    holdReason: text("hold_reason"),
+    prevStatus: orderStatusEnum("prev_status"),
+    // Trạng thái huỷ đọc từ eBay: REQUESTED | CANCELED; cancelAck = seller đã bấm "Khách vẫn lấy"
+    ebayCancel: text("ebay_cancel"),
+    cancelAck: boolean("cancel_ack").notNull().default(false),
     raw: jsonb("raw"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -259,6 +267,7 @@ export const designs = pgTable(
     createdBy: text("created_by").references(() => users.id),
     checkedBy: text("checked_by").references(() => users.id),
     checkedAt: timestamp("checked_at", { withTimezone: true }),
+    rejectReason: text("reject_reason"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -281,6 +290,8 @@ export const designFiles = pgTable(
     sizeBytes: integer("size_bytes"),
     width: integer("width"),
     height: integer("height"),
+    // Kết quả tự kiểm tra: { transparent, margins: {top,right,bottom,left} (%), warnings: [] }
+    checks: jsonb("checks"),
     createdAt: createdAt(),
   },
   (t) => [index("design_files_design_idx").on(t.designId)],

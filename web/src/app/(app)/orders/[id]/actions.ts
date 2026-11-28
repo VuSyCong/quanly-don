@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { logActivity, requireUser } from "@/lib/auth";
 import { DESIGN_EDITORS, orderItemForUser } from "@/lib/designs";
@@ -10,6 +10,7 @@ import { allowedAccountIds } from "@/lib/auth";
 import { normalizeSize } from "@/lib/sizes";
 import { resolveVariant } from "@/lib/products";
 import { submitToPrintify, syncFulfillment } from "@/lib/fulfill";
+import { cancelPrintify, holdOrder, releaseHold } from "@/lib/hold";
 
 const { orderItems, designItems, designs, orders } = schema;
 type State = { error?: string; ok?: string } | undefined;
@@ -159,4 +160,67 @@ export async function syncOne(formData: FormData) {
     await db.update(schema.fulfillments).set({ error: (e as Error).message }).where(eq(schema.fulfillments.id, id));
   }
   revalidatePath(`/orders/${f.orderId}`);
+}
+
+/** Đơn mà người dùng (kể cả seller) được thao tác. */
+async function orderForUser(orderId: string) {
+  const user = await requireUser(["ADMIN", "SUBADMIN", "FULFILL", "SELLER"]);
+  const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId) });
+  const allowed = await allowedAccountIds(user);
+  if (!order || (allowed && !allowed.includes(order.accountId))) return { user, order: null };
+  return { user, order };
+}
+
+export async function holdAction(formData: FormData) {
+  const { user, order } = await orderForUser(String(formData.get("orderId")));
+  if (!order) return;
+  await holdOrder(order.id, String(formData.get("reason") ?? "").trim() || `Tạm giữ bởi ${user.name}`, user.id);
+  revalidatePath(`/orders/${order.id}`);
+  revalidatePath("/orders");
+}
+
+/** Bỏ tạm giữ; nếu đơn bị giữ do khách yêu cầu huỷ thì đây là "Khách vẫn lấy". */
+export async function releaseAction(formData: FormData) {
+  const { user, order } = await orderForUser(String(formData.get("orderId")));
+  if (!order) return;
+  await releaseHold(order.id, user.id, { ackCancel: order.ebayCancel === "REQUESTED" });
+  revalidatePath(`/orders/${order.id}`);
+  revalidatePath("/orders");
+}
+
+export async function priorityAction(formData: FormData) {
+  const { user, order } = await orderForUser(String(formData.get("orderId")));
+  if (!order) return;
+  await db.update(orders).set({ priority: !order.priority }).where(eq(orders.id, order.id));
+  await logActivity(user.id, order.priority ? "order_unpriority" : "order_priority", order.id);
+  revalidatePath(`/orders/${order.id}`);
+  revalidatePath("/orders");
+}
+
+export async function cancelPrintifyAction(_prev: State, formData: FormData): Promise<State> {
+  const user = await requireUser(DESIGN_EDITORS);
+  const r = await cancelPrintify(String(formData.get("fulfillmentId")), user.id);
+  revalidatePath("/orders");
+  return r;
+}
+
+/** "Không phải" cho cả nhóm cùng Item ID (dùng ở chế độ duyệt lướt). */
+export async function rejectMatchGroup(formData: FormData) {
+  const user = await requireUser(DESIGN_EDITORS);
+  const itemId = String(formData.get("itemId"));
+  const designId = String(formData.get("designId"));
+  const allowed = await allowedAccountIds(user);
+  const items = await db.query.orderItems.findMany({
+    where: and(eq(orderItems.itemId, itemId), eq(orderItems.designId, designId), eq(orderItems.matchType, "POSSIBLE")),
+    with: { order: { columns: { id: true, accountId: true } } },
+  });
+  for (const it of items) {
+    if (allowed && !allowed.includes(it.order.accountId)) continue;
+    await db
+      .update(orderItems)
+      .set({ rejectedDesignIds: [...new Set([...it.rejectedDesignIds, designId])], designId: null, matchType: "NONE", matchScore: null })
+      .where(eq(orderItems.id, it.id));
+    await matchOrder(it.orderId);
+  }
+  await logActivity(user.id, "match_reject_group", undefined, { itemId, designId, n: items.length });
 }

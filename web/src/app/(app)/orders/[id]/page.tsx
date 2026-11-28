@@ -7,8 +7,10 @@ import { STATUS_LABEL, money } from "@/lib/format";
 import { MATCH_LABEL, canEditDesigns } from "@/lib/designs";
 import { POSITIONS, fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
-import { confirmMatch, rejectMatch, setDesigning, syncOne, unlinkDesign } from "./actions";
-import { ItemOptionsForm, LinkDesignForm, SubmitOrderButton } from "./forms";
+import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne, unlinkDesign } from "./actions";
+import { CancelPrintifyButton, ItemOptionsForm, LinkDesignForm, SubmitOrderButton } from "./forms";
+import { DesignZoom } from "@/components/DesignZoom";
+import { colorHex } from "@/lib/colors";
 import { desc } from "drizzle-orm";
 import { catalogForExtension, resolveVariant } from "@/lib/products";
 import { CAN_SUBMIT, PRINTIFY_STATUS_LABEL } from "@/lib/fulfill";
@@ -29,6 +31,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   if (!order || (allowed && !allowed.includes(order.accountId))) notFound();
   const st = STATUS_LABEL[order.status];
   const editor = canEditDesigns(user.role);
+  const designer = user.role === "DESIGNER";
   const types = editor ? await catalogForExtension() : [];
   const variantOk = new Map<string, boolean>();
   for (const it of order.items) variantOk.set(it.id, !!(await resolveVariant(it.productTypeId, it.color, it.size)));
@@ -45,11 +48,46 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
           <h1>Đơn {order.ebayOrderId}</h1>
           <span className={`badge ${st.tone}`}>{st.text}</span>
           {order.personalized && <span className="badge blue">Cá nhân hoá</span>}
+          {order.priority && <span className="badge bad">Ưu tiên</span>}
+          <span style={{ flex: 1 }} />
+          {!designer && order.status === "ON_HOLD" && (
+            <form action={releaseAction}>
+              <input type="hidden" name="orderId" value={order.id} />
+              <button className="btn small">{order.ebayCancel === "REQUESTED" ? "Khách vẫn lấy" : "Bỏ tạm giữ"}</button>
+            </form>
+          )}
+          {!designer && !["ON_HOLD", "CANCELLED", "ADDED", "DONE"].includes(order.status) && (
+            <form action={holdAction} className="row">
+              <input type="hidden" name="orderId" value={order.id} />
+              <input name="reason" placeholder="Lý do tạm giữ (không bắt buộc)" style={{ width: 220, height: 32 }} />
+              <button className="btn small secondary">Tạm giữ</button>
+            </form>
+          )}
+          {!designer && (
+            <form action={priorityAction}>
+              <input type="hidden" name="orderId" value={order.id} />
+              <button className="btn small secondary">{order.priority ? "Bỏ ưu tiên" : "Ưu tiên"}</button>
+            </form>
+          )}
         </div>
         <p className="muted">
           {order.account.name} · {order.account.seller.name} · Bán {order.soldDate ?? "—"} · Hạn ship {order.shipBy ?? "—"}
         </p>
       </header>
+
+      {order.ebayCancel === "REQUESTED" && order.status === "ON_HOLD" && (
+        <div className="notice warn">
+          <strong>Khách đã yêu cầu huỷ trên eBay.</strong> Đơn đang tạm giữ, không đi đơn. Nếu thuyết phục được khách, bấm “Khách vẫn lấy”;
+          nếu khách vẫn huỷ, chấp nhận huỷ trên eBay như bình thường.
+        </div>
+      )}
+      {order.holdReason && order.ebayCancel !== "REQUESTED" && <div className="notice warn">Tạm giữ: {order.holdReason}</div>}
+      {order.status === "CANCELLED" && (
+        <div className="notice bad">
+          <strong>Đơn đã huỷ{order.ebayCancel === "CANCELED" ? " trên eBay" : ""}.</strong>
+          {order.fulfillments.some((f) => f.active && f.externalId) && " Đơn này vẫn còn đơn Printify — huỷ bên Printify nếu chưa sản xuất."}
+        </div>
+      )}
 
       {order.buyerNote && (
         <div className="notice warn">
@@ -126,10 +164,17 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
 
                   {it.design && (
                     <div className="designrow">
-                      <div className="dprev small">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        {front?.previewPath ? <img src={fileUrl(front.previewPath)} alt="" /> : null}
-                      </div>
+                      {front?.previewPath ? (
+                        <DesignZoom
+                          preview={fileUrl(front.previewPath)}
+                          full={fileUrl(front.storagePath)}
+                          title={`#${it.design.code} ${it.design.title}`}
+                          shirtColor={it.color}
+                          shirtHex={colorHex(it.color)}
+                        />
+                      ) : (
+                        <div className="dprev small" />
+                      )}
                       <div className="form" style={{ gap: 6 }}>
                         <div>
                           {editor ? (
@@ -179,11 +224,12 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                     </div>
                   )}
 
-                  {editor && (it.matchType === "NONE" || it.matchType === "POSSIBLE" || templateOnly) && (
+                  {(editor || designer) && (it.matchType === "NONE" || it.matchType === "POSSIBLE" || templateOnly || it.design?.status === "REJECTED") && (
                     <details>
                       <summary>{order.personalized ? "Tải design riêng cho đơn này" : "Tải design mới / chọn design có sẵn"}</summary>
                       <div className="form" style={{ marginTop: 10 }}>
-                        {!order.personalized && <LinkDesignForm orderItemId={it.id} />}
+                        {editor && !order.personalized && <LinkDesignForm orderItemId={it.id} />}
+                        {designer && <p className="muted" style={{ margin: 0 }}>Design bạn tải lên sẽ chờ fulfill kiểm tra.</p>}
                         <DesignUpload
                           mode="new"
                           orderItemId={it.id}
@@ -199,6 +245,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
           </div>
         </section>
 
+        {!designer && (<>
         <section className="card">
           <h2>Đi đơn Printify</h2>
           {activeF ? (
@@ -258,6 +305,11 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
           {editor && !activeF && CAN_SUBMIT.includes(order.status) && (
             <SubmitOrderButton orderId={order.id} retry={order.status === "FAILED"} />
           )}
+          {editor && activeF && ["CANCELLED", "ON_HOLD"].includes(order.status) && ["on-hold", "pending", "cost-calculation"].includes(activeF.status ?? "") && (
+            <div style={{ marginTop: 10 }}>
+              <CancelPrintifyButton fulfillmentId={activeF.id} />
+            </div>
+          )}
           {editor && !activeF && !CAN_SUBMIT.includes(order.status) && (
             <p className="muted">Đơn cần ở trạng thái “Đủ điều kiện” (đã có design) mới đi được.</p>
           )}
@@ -301,6 +353,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
             <dd>{order.salesRecord ?? "—"}</dd>
           </dl>
         </section>
+        </>)}
       </div>
     </>
   );

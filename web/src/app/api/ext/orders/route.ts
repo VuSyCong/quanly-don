@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { matchOrder } from "@/lib/matching";
 import { normalizeSize, sizeFromVariation } from "@/lib/sizes";
+import { parseShipBy, shipRef } from "@/lib/shipby";
 import { accountFromRequest, checkPageAccount, corsHeaders, json } from "@/lib/extkey";
 
 export async function OPTIONS() {
@@ -87,6 +88,7 @@ export async function POST(req: Request) {
     earnings: money(o.earnings),
     personalized: p.personalized,
     personalizationText: p.text,
+    shipByAt: parseShipBy(o.shipBy, shipRef(o.soldDate, existing?.createdAt)),
     raw: raw ?? null,
   };
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { linkDesign, saveItemOptions, submitOne } from "./actions";
+import { cancelPrintifyAction, linkDesign, saveItemOptions, submitOne } from "./actions";
 
 export function LinkDesignForm({ orderItemId }: { orderItemId: string }) {
   const [state, action, pending] = useActionState(linkDesign, undefined);
@@ -81,6 +81,20 @@ export function SubmitOrderButton({ orderId, retry }: { orderId: string; retry?:
       </button>
       {state?.error && <div className="notice bad">{state.error}</div>}
       {state?.ok && <div className="notice good">{state.ok}</div>}
+    </form>
+  );
+}
+
+export function CancelPrintifyButton({ fulfillmentId }: { fulfillmentId: string }) {
+  const [state, action, pending] = useActionState(cancelPrintifyAction, undefined);
+  return (
+    <form action={action} className="row">
+      <input type="hidden" name="fulfillmentId" value={fulfillmentId} />
+      <button className="btn small danger" disabled={pending}>
+        {pending ? "Đang huỷ…" : "Huỷ đơn Printify"}
+      </button>
+      {state?.error && <span className="badge bad">{state.error}</span>}
+      {state?.ok && <span className="badge good">{state.ok}</span>}
     </form>
   );
 }

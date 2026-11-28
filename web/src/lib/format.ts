@@ -8,6 +8,14 @@ export function timeAgo(date: Date) {
   return `${Math.round(h / 24)} ngày trước`;
 }
 
+export const ROLE_LABEL = {
+  ADMIN: "Admin",
+  SUBADMIN: "Admin phụ",
+  SELLER: "Seller",
+  FULFILL: "Fulfill",
+  DESIGNER: "Designer",
+} as const;
+
 export function money(value: unknown, currency?: string | null) {
   if (value === null || value === undefined) return "—";
   const n = Number(value);
@@ -26,7 +34,7 @@ export const STATUS_LABEL: Record<string, { text: string; tone: string }> = {
   TRACKED: { text: "Đã có tracking", tone: "warn" },
   ADDED: { text: "Đã add lên eBay", tone: "good" },
   DONE: { text: "Hoàn tất", tone: "good" },
-  ON_HOLD: { text: "Tạm giữ", tone: "" },
+  ON_HOLD: { text: "Tạm giữ", tone: "warn" },
   FAILED: { text: "Đi đơn lỗi", tone: "bad" },
-  CANCELLED: { text: "Huỷ", tone: "" },
+  CANCELLED: { text: "Đã huỷ", tone: "bad" },
 };

@@ -7,7 +7,7 @@ const MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 ngày
 
 export type SessionPayload = {
   uid: string;
-  role: "ADMIN" | "SUBADMIN" | "SELLER" | "FULFILL";
+  role: "ADMIN" | "SUBADMIN" | "SELLER" | "FULFILL" | "DESIGNER";
   name: string;
 };
 

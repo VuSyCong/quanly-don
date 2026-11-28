@@ -7,7 +7,7 @@ import path from "node:path";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { logActivity, requireUser } from "@/lib/auth";
-import { DESIGN_EDITORS, parseItemIds, setDesignItemIds } from "@/lib/designs";
+import { DESIGN_EDITORS, DESIGN_UPLOADERS, canEditDesigns, parseItemIds, setDesignItemIds } from "@/lib/designs";
 import { matchOrder, rematchOpenOrders } from "@/lib/matching";
 import { UPLOAD_DIR, removeUpload } from "@/lib/storage";
 
@@ -40,11 +40,69 @@ export async function setDesignStatus(formData: FormData) {
   revalidatePath(`/designs/${id}`);
 }
 
-export async function deleteDesignFile(formData: FormData) {
+/** Tính lại trạng thái các đơn đang dùng design này. */
+async function recalcOrdersOf(designId: string) {
+  const rows = await db.selectDistinct({ orderId: orderItems.orderId }).from(orderItems).where(eq(orderItems.designId, designId));
+  for (const r of rows) await matchOrder(r.orderId);
+}
+
+/** Designer chỉ được đụng vào design của mình khi đang chờ kiểm tra / bị trả lại. */
+async function designForUser(designId: string) {
+  const user = await requireUser(DESIGN_UPLOADERS);
+  const d = await db.query.designs.findFirst({ where: eq(designs.id, designId) });
+  if (!d) return { user, d: null };
+  if (!canEditDesigns(user.role) && (d.createdBy !== user.id || !["CHECKING", "REJECTED"].includes(d.status))) return { user, d: null };
+  return { user, d };
+}
+
+/** Kiểm tra đạt: design được dùng, các đơn chờ design này chuyển sang đủ điều kiện. */
+export async function approveDesign(formData: FormData) {
   const user = await requireUser(DESIGN_EDITORS);
+  const id = String(formData.get("id"));
+  await db
+    .update(designs)
+    .set({ status: "ACTIVE", checkedBy: user.id, checkedAt: new Date(), rejectReason: null })
+    .where(eq(designs.id, id));
+  await recalcOrdersOf(id);
+  await rematchOpenOrders();
+  await logActivity(user.id, "design_approve", id);
+  revalidatePath(`/designs/${id}`);
+  revalidatePath("/designs");
+}
+
+/** Kiểm tra không đạt: trả lại kèm lý do để làm lại. */
+export async function rejectDesign(_prev: { error?: string; ok?: string } | undefined, formData: FormData) {
+  const user = await requireUser(DESIGN_EDITORS);
+  const id = String(formData.get("id"));
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!reason) return { error: "Ghi lý do để người làm design biết sửa gì." };
+  await db
+    .update(designs)
+    .set({ status: "REJECTED", checkedBy: user.id, checkedAt: new Date(), rejectReason: reason.slice(0, 1000) })
+    .where(eq(designs.id, id));
+  await recalcOrdersOf(id);
+  await logActivity(user.id, "design_reject", id, { reason });
+  revalidatePath(`/designs/${id}`);
+  revalidatePath("/designs");
+  return { ok: "Đã trả lại design." };
+}
+
+/** Sửa xong, gửi kiểm tra lại. */
+export async function resubmitDesign(formData: FormData) {
+  const { user, d } = await designForUser(String(formData.get("id")));
+  if (!d) return;
+  await db.update(designs).set({ status: "CHECKING" }).where(eq(designs.id, d.id));
+  await recalcOrdersOf(d.id);
+  await logActivity(user.id, "design_resubmit", d.id);
+  revalidatePath(`/designs/${d.id}`);
+}
+
+export async function deleteDesignFile(formData: FormData) {
   const fileId = String(formData.get("fileId"));
   const f = await db.query.designFiles.findFirst({ where: eq(designFiles.id, fileId) });
   if (!f) return;
+  const { user, d } = await designForUser(f.designId);
+  if (!d) return;
   await db.delete(designFiles).where(eq(designFiles.id, fileId));
   await removeUpload(f.storagePath);
   await removeUpload(f.previewPath);

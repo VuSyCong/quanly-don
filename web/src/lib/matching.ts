@@ -84,13 +84,18 @@ export function deriveStatus(
   items: { matchType: MatchType; designId: string | null; designStatus?: string | null }[],
 ): OrderStatus {
   if (!PRE_PRODUCTION.includes(current)) return current;
+  // Design bị trả lại / ngừng dùng coi như chưa có
   const ok = (i: (typeof items)[number]) =>
-    !!i.designId && (personalized ? i.matchType === "ORDER" : ["EXACT", "CONFIRMED", "ORDER"].includes(i.matchType));
+    !!i.designId &&
+    (i.designStatus === "ACTIVE" || i.designStatus === "CHECKING") &&
+    (personalized ? i.matchType === "ORDER" : ["EXACT", "CONFIRMED", "ORDER"].includes(i.matchType));
   if (items.length && items.every(ok)) {
     return items.some((i) => i.designStatus === "CHECKING") ? "CHECKING" : "READY";
   }
   if (!personalized && items.some((i) => i.matchType === "POSSIBLE")) return "NEW";
-  return current === "DESIGNING" ? "DESIGNING" : "NO_DESIGN";
+  // Có design đang bị trả lại để làm lại → coi như đang làm design
+  if (current === "DESIGNING" || items.some((i) => i.designStatus === "REJECTED")) return "DESIGNING";
+  return "NO_DESIGN";
 }
 
 /** Ghép lại design cho một đơn và cập nhật trạng thái. */

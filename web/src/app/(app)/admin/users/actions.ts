@@ -14,13 +14,13 @@ type State = { error?: string; ok?: string } | undefined;
 // Admin phụ chỉ được quản lý seller và fulfill; chỉ admin chính tạo được admin, admin phụ
 function canManageRole(actorRole: Role, target: Role) {
   if (actorRole === "ADMIN") return true;
-  return actorRole === "SUBADMIN" && (target === "SELLER" || target === "FULFILL");
+  return actorRole === "SUBADMIN" && (target === "SELLER" || target === "FULFILL" || target === "DESIGNER");
 }
 
 const createSchema = z.object({
   name: z.string().trim().min(1, "Nhập họ tên"),
   email: z.email("Email không hợp lệ"),
-  role: z.enum(["ADMIN", "SUBADMIN", "SELLER", "FULFILL"]),
+  role: z.enum(["ADMIN", "SUBADMIN", "SELLER", "FULFILL", "DESIGNER"]),
   password: z.string().min(10, "Mật khẩu tạm cần ít nhất 10 ký tự"),
 });
 

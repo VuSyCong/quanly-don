@@ -123,42 +123,121 @@ export type SubmitResult = { orderId: string; ebayOrderId: string; ok: boolean; 
 
 /** Đi đơn một đơn lên Printify (vào trạng thái On hold). */
 export async function submitToPrintify(orderId: string, userId: string): Promise<SubmitResult> {
-  const order = await loadOrder(orderId);
-  if (!order) return { orderId, ebayOrderId: "?", ok: false, message: "Không tìm thấy đơn." };
-  const base = { orderId, ebayOrderId: order.ebayOrderId };
-  if (!CAN_SUBMIT.includes(order.status)) return { ...base, ok: false, message: "Đơn chưa ở trạng thái Đủ điều kiện." };
-  if (order.fulfillments.some((f) => f.active && f.externalId && f.status !== "canceled"))
-    return { ...base, ok: false, message: "Đơn đã đi rồi." };
-  // Đơn Printify cũ đã bị huỷ: ngắt liên kết để đi lại
-  await db
-    .update(fulfillments)
-    .set({ active: false })
-    .where(and(eq(fulfillments.orderId, orderId), eq(fulfillments.status, "canceled")));
-  const settings = await getPrintifySettings();
-  if (!settings.shopId) return { ...base, ok: false, message: "Chưa chọn shop Printify (Admin → Kết nối Printify)." };
-  if (!process.env.APP_URL) return { ...base, ok: false, message: "Server thiếu APP_URL nên Printify không tải được file design." };
+  return (await submitGroupToPrintify([orderId], userId))[0];
+}
 
-  const { problems, body } = await buildPrintifyOrder(order);
-  if (problems.length) return { ...base, ok: false, message: problems.join(" ") };
+/** Khoá gộp đơn: cùng acc + cùng người nhận + cùng địa chỉ. */
+export function mergeKey(o: {
+  accountId: string;
+  shipName: string | null;
+  address1: string | null;
+  address2: string | null;
+  postalCode: string | null;
+}) {
+  const n = (x: string | null) => (x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!o.address1 || !o.postalCode) return null;
+  return [o.accountId, n(o.shipName), n(o.address1), n(o.address2), n(o.postalCode)].join("|");
+}
+
+/**
+ * Đi đơn nhiều đơn eBay thành MỘT đơn Printify (gộp cùng địa chỉ, cùng acc) — hoặc một đơn lẻ nếu chỉ có 1.
+ * Mỗi đơn eBay vẫn có bản ghi riêng trỏ cùng mã đơn Printify; giá vốn được chia theo sản phẩm của từng đơn.
+ */
+export async function submitGroupToPrintify(orderIds: string[], userId: string): Promise<SubmitResult[]> {
+  const loaded = [];
+  const results: SubmitResult[] = [];
+  for (const id of orderIds) {
+    const order = await loadOrder(id);
+    if (!order) {
+      results.push({ orderId: id, ebayOrderId: "?", ok: false, message: "Không tìm thấy đơn." });
+      continue;
+    }
+    const base = { orderId: id, ebayOrderId: order.ebayOrderId };
+    if (!CAN_SUBMIT.includes(order.status)) {
+      results.push({ ...base, ok: false, message: "Đơn chưa ở trạng thái Đủ điều kiện." });
+      continue;
+    }
+    if (order.fulfillments.some((f) => f.active && f.externalId && f.status !== "canceled")) {
+      results.push({ ...base, ok: false, message: "Đơn đã đi rồi." });
+      continue;
+    }
+    loaded.push(order);
+  }
+  if (!loaded.length) return results;
+
+  const settings = await getPrintifySettings();
+  const fail = (o: FullOrder, message: string): SubmitResult => ({ orderId: o.id, ebayOrderId: o.ebayOrderId, ok: false, message });
+  if (!settings.shopId) return [...results, ...loaded.map((o) => fail(o, "Chưa chọn shop Printify (Admin → Kết nối Printify)."))];
+  if (!process.env.APP_URL) return [...results, ...loaded.map((o) => fail(o, "Server thiếu APP_URL nên Printify không tải được file design."))];
+
+  // Dựng từng đơn; đơn nào lỗi thì loại khỏi nhóm
+  const good: { order: FullOrder; body: Awaited<ReturnType<typeof buildPrintifyOrder>>["body"] }[] = [];
+  for (const order of loaded) {
+    const { problems, body } = await buildPrintifyOrder(order);
+    if (problems.length) results.push(fail(order, problems.join(" ")));
+    else good.push({ order, body });
+  }
+  if (!good.length) return results;
+
+  // Đơn Printify cũ đã bị huỷ: ngắt liên kết để đi lại
+  for (const g of good)
+    await db
+      .update(fulfillments)
+      .set({ active: false })
+      .where(and(eq(fulfillments.orderId, g.order.id), eq(fulfillments.status, "canceled")));
+
+  const first = good[0];
+  const ranges: { start: number; count: number }[] = [];
+  const line_items: unknown[] = [];
+  for (const g of good) {
+    ranges.push({ start: line_items.length, count: g.body.line_items.length });
+    line_items.push(...g.body.line_items);
+  }
+  const merged = good.length > 1;
+  const body = {
+    ...first.body,
+    line_items,
+    label: merged ? `${good.map((g) => g.order.ebayOrderId).join(", ")} ${first.order.account.name}`.slice(0, 100) : first.body.label,
+  };
 
   try {
     const res = await createOrder(settings.shopId, body);
-    const [f] = await db
-      .insert(fulfillments)
-      .values({ orderId, supplier: "PRINTIFY", externalId: res.id, status: "on-hold", createdBy: userId, raw: { request: body } })
-      .returning();
-    await db.update(orders).set({ status: "DRAFTED" }).where(eq(orders.id, orderId));
-    await logActivity(userId, "printify_submit", orderId, { printifyOrderId: res.id });
+    const ids: string[] = [];
+    for (let i = 0; i < good.length; i++) {
+      const g = good[i];
+      const [f] = await db
+        .insert(fulfillments)
+        .values({
+          orderId: g.order.id,
+          supplier: "PRINTIFY",
+          externalId: res.id,
+          status: "on-hold",
+          createdBy: userId,
+          raw: { request: body, lineStart: ranges[i].start, lineCount: ranges[i].count, groupSize: good.length },
+        })
+        .returning();
+      ids.push(f.id);
+      await db.update(orders).set({ status: "DRAFTED" }).where(eq(orders.id, g.order.id));
+      await logActivity(userId, "printify_submit", g.order.id, { printifyOrderId: res.id, merged });
+      results.push({
+        orderId: g.order.id,
+        ebayOrderId: g.order.ebayOrderId,
+        ok: true,
+        message: merged ? `Đã gộp ${good.length} đơn vào đơn Printify ${res.id} (On hold).` : `Đã tạo đơn Printify ${res.id} (On hold).`,
+      });
+    }
     // Lấy giá vốn ngay nếu Printify đã tính xong (lỗi thì để lần đồng bộ sau)
-    await syncFulfillment(f.id).catch(() => {});
-    return { ...base, ok: true, message: `Đã tạo đơn Printify ${res.id} (On hold).` };
+    for (const id of ids) await syncFulfillment(id).catch(() => {});
   } catch (e) {
     const msg = e instanceof PrintifyError ? e.message : `Lỗi kết nối Printify: ${(e as Error).message}`;
-    await db.insert(fulfillments).values({ orderId, supplier: "PRINTIFY", error: msg, active: false, createdBy: userId, raw: { request: body } });
-    await db.update(orders).set({ status: "FAILED" }).where(eq(orders.id, orderId));
-    await logActivity(userId, "printify_submit_error", orderId, { error: msg });
-    return { ...base, ok: false, message: msg };
+    for (const g of good) {
+      await db.insert(fulfillments).values({ orderId: g.order.id, supplier: "PRINTIFY", error: msg, active: false, createdBy: userId, raw: { request: body } });
+      await db.update(orders).set({ status: "FAILED" }).where(eq(orders.id, g.order.id));
+      await logActivity(userId, "printify_submit_error", g.order.id, { error: msg });
+      results.push(fail(g.order, msg));
+    }
   }
+  return results;
 }
 
 const STATUS_MAP: Record<string, OrderStatus> = {
@@ -201,7 +280,11 @@ export async function syncFulfillment(fulfillmentId: string) {
   const settings = await getPrintifySettings();
   if (!settings.shopId) throw new Error("Chưa chọn shop Printify.");
   const p: POrder = await getOrder(settings.shopId, f.externalId);
-  const li = p.line_items ?? [];
+  const meta = (f.raw ?? {}) as { lineStart?: number; lineCount?: number; groupSize?: number };
+  const all = p.line_items ?? [];
+  // Đơn gộp: chỉ tính các dòng sản phẩm của đơn eBay này; ship và thuế chia đều
+  const li = typeof meta.lineStart === "number" && meta.lineCount ? all.slice(meta.lineStart, meta.lineStart + meta.lineCount) : all;
+  const share = Math.max(1, meta.groupSize ?? 1);
   const sum = (xs: (number | undefined)[]) => xs.reduce<number>((a, b) => a + (b ?? 0), 0);
   const hasCost = li.some((l) => typeof l.cost === "number");
   const ship = (p.shipments ?? []).find((s) => s.number) ?? null;
@@ -211,14 +294,15 @@ export async function syncFulfillment(fulfillmentId: string) {
     .set({
       status: p.status,
       costProduction: hasCost ? sum(li.map((l) => l.cost)) : f.costProduction,
-      costShipping: typeof p.total_shipping === "number" ? p.total_shipping : hasCost ? sum(li.map((l) => l.shipping_cost)) : f.costShipping,
-      costTax: typeof p.total_tax === "number" ? p.total_tax : f.costTax,
+      costShipping:
+        typeof p.total_shipping === "number" ? Math.round(p.total_shipping / share) : hasCost ? sum(li.map((l) => l.shipping_cost)) : f.costShipping,
+      costTax: typeof p.total_tax === "number" ? Math.round(p.total_tax / share) : f.costTax,
       trackingNumber: ship?.number ?? f.trackingNumber,
       carrier: ship?.carrier ?? f.carrier,
       trackingUrl: ship?.url ?? f.trackingUrl,
       lastSyncAt: new Date(),
       error: null,
-      raw: { ...((f.raw as object) ?? {}), last: p },
+      raw: { ...meta, last: p },
     })
     .where(eq(fulfillments.id, f.id));
 

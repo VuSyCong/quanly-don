@@ -27,3 +27,4 @@
 #qld-modal .qld-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
 #qld-modal .qld-btn{background:#2554d8;color:#fff;border:0;border-radius:8px;padding:9px 18px;font-weight:600;cursor:pointer;font-size:14px}
 #qld-modal .qld-btn2{background:#fff;border:1px solid #d0d5dd;border-radius:8px;padding:9px 16px;font-weight:600;cursor:pointer;font-size:14px}
+.qld-badge-warn{background:#fef0c7;color:#b54708}

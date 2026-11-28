@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { getCurrentUser, logActivity } from "@/lib/auth";
-import { canEditDesigns, orderItemForUser, parseItemIds, setDesignItemIds } from "@/lib/designs";
+import { canEditDesigns, canUploadDesigns, orderItemForUser, parseItemIds, setDesignItemIds } from "@/lib/designs";
 import { checkFile, saveDesignFile } from "@/lib/storage";
 import { matchOrder, rematchOpenOrders } from "@/lib/matching";
 
@@ -14,9 +14,11 @@ const { designs, designFiles, orderItems } = schema;
  */
 export async function POST(req: Request) {
   const user = await getCurrentUser();
-  if (!user || !canEditDesigns(user.role)) return Response.json({ error: "Không có quyền." }, { status: 403 });
+  if (!user || !canUploadDesigns(user.role)) return Response.json({ error: "Không có quyền." }, { status: 403 });
   const form = await req.formData().catch(() => null);
   if (!form) return Response.json({ error: "Dữ liệu tải lên không hợp lệ." }, { status: 400 });
+  // Fulfill/admin tải lên là dùng ngay; designer tải lên phải chờ kiểm tra
+  const needsCheck = !canEditDesigns(user.role) || String(form.get("needsCheck") ?? "") === "1";
 
   const files = form.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
   const positions = form.getAll("positions").map(String);
@@ -41,11 +43,11 @@ export async function POST(req: Request) {
     .values({
       title: title.slice(0, 300),
       note: String(form.get("note") ?? "").trim() || null,
-      status: "ACTIVE",
+      status: needsCheck ? "CHECKING" : "ACTIVE",
       forOrderId: forOrder ? item!.orderId : null,
       createdBy: user.id,
-      checkedBy: user.id,
-      checkedAt: new Date(),
+      checkedBy: needsCheck ? null : user.id,
+      checkedAt: needsCheck ? null : new Date(),
     })
     .returning();
 
@@ -62,7 +64,7 @@ export async function POST(req: Request) {
       .where(eq(orderItems.id, item.id));
     await matchOrder(item.orderId);
   }
-  if (!forOrder) await rematchOpenOrders();
+  if (!forOrder && !needsCheck) await rematchOpenOrders();
   await logActivity(user.id, "design_create", design.id, { title, files: files.length, itemIds, orderItemId });
-  return Response.json({ ok: true, id: design.id, code: design.code });
+  return Response.json({ ok: true, id: design.id, code: design.code, checking: needsCheck });
 }

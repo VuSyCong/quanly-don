@@ -6,13 +6,17 @@ import type { Role } from "@/db/schema";
 
 const { designs, designItems, orderItems, orders } = schema;
 
+/** Người xử lý đơn: sửa design, duyệt design, đi đơn. */
 export const DESIGN_EDITORS: Role[] = ["ADMIN", "SUBADMIN", "FULFILL"];
 export const canEditDesigns = (role: Role) => DESIGN_EDITORS.includes(role);
+/** Được tải design lên (designer tải lên thì phải chờ kiểm tra). */
+export const DESIGN_UPLOADERS: Role[] = [...DESIGN_EDITORS, "DESIGNER"];
+export const canUploadDesigns = (role: Role) => DESIGN_UPLOADERS.includes(role);
 
 export const DESIGN_STATUS_LABEL: Record<string, { text: string; tone: string }> = {
   ACTIVE: { text: "Đang dùng", tone: "good" },
   CHECKING: { text: "Chờ kiểm tra", tone: "warn" },
-  REJECTED: { text: "Không đạt", tone: "bad" },
+  REJECTED: { text: "Không đạt, cần làm lại", tone: "bad" },
   ARCHIVED: { text: "Ngừng dùng", tone: "" },
 };
 

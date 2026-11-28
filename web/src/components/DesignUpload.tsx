@@ -52,12 +52,14 @@ export function DesignUpload({ mode, designId, orderItemId, defaultTitle, person
     xhr.upload.onprogress = (ev) => ev.lengthComputable && setProgress(Math.round((ev.loaded / ev.total) * 100));
     xhr.onload = () => {
       setProgress(null);
-      let data: { ok?: boolean; id?: string; code?: number; error?: string } = {};
+      let data: { ok?: boolean; id?: string; code?: number; error?: string; checking?: boolean } = {};
       try {
         data = JSON.parse(xhr.responseText);
       } catch {}
       if (xhr.status === 200 && data.ok) {
-        setMsg({ ok: mode === "new" ? `Đã lưu design #${data.code}.` : "Đã thêm file." });
+        setMsg({
+          ok: mode === "new" ? `Đã lưu design #${data.code}${data.checking ? ", đang chờ kiểm tra" : ""}.` : "Đã thêm file.",
+        });
         formRef.current?.reset();
         if (openAfter && data.id) router.push(`/designs/${data.id}`);
         else router.refresh();

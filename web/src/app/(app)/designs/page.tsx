@@ -2,7 +2,7 @@ import Link from "next/link";
 import { and, count, desc, eq, exists, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { DESIGN_EDITORS, DESIGN_STATUS_LABEL } from "@/lib/designs";
+import { DESIGN_STATUS_LABEL, DESIGN_UPLOADERS, canEditDesigns } from "@/lib/designs";
 import { fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
 
@@ -11,18 +11,25 @@ const PAGE_SIZE = 48;
 export default async function DesignsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; scope?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; tab?: string; scope?: string; page?: string }>;
 }) {
-  await requireUser(DESIGN_EDITORS);
+  const user = await requireUser(DESIGN_UPLOADERS);
   const sp = await searchParams;
   const page = Math.max(1, Number(sp.page) || 1);
   const { designs, designItems } = schema;
 
-  const conds: SQL[] = [];
-  // Mặc định chỉ xem thư viện chung; "order" = design riêng của đơn cá nhân hoá
-  conds.push(sp.scope === "order" ? sql`${designs.forOrderId} is not null` : isNull(designs.forOrderId));
-  if (sp.status && sp.status in DESIGN_STATUS_LABEL) conds.push(sql`${designs.status} = ${sp.status}`);
-  else conds.push(sql`${designs.status} <> 'ARCHIVED'`);
+  const TABS = [
+    ["ACTIVE", "Đang dùng"],
+    ["CHECKING", "Chờ kiểm tra"],
+    ["REJECTED", "Không đạt"],
+    ["ARCHIVED", "Ngừng dùng"],
+  ] as const;
+  const tab = TABS.some(([k]) => k === sp.tab) ? sp.tab! : "ACTIVE";
+  const conds: SQL[] = [sql`${designs.status} = ${tab}`];
+  // Tab Đang dùng: mặc định thư viện chung; "order" = design riêng của đơn cá nhân hoá
+  if (tab === "ACTIVE") conds.push(sp.scope === "order" ? sql`${designs.forOrderId} is not null` : isNull(designs.forOrderId));
+  const tabCounts = await db.select({ status: designs.status, n: count() }).from(designs).groupBy(designs.status);
+  const tabCount = new Map(tabCounts.map((t) => [t.status, t.n]));
   const q = sp.q?.trim();
   if (q) {
     const code = /^#?\d{1,7}$/.test(q) ? Number(q.replace("#", "")) : null;
@@ -62,20 +69,30 @@ export default async function DesignsPage({
         </p>
       </header>
 
+      <nav className="tabs">
+        {TABS.map(([k, t]) => (
+          <Link key={k} href={`/designs?tab=${k}`} className={`${tab === k ? "on" : ""} ${k === "CHECKING" && tabCount.get(k) ? "alert" : ""}`}>
+            {t} <b>{tabCount.get(k) ?? 0}</b>
+          </Link>
+        ))}
+      </nav>
+      {tab === "CHECKING" && canEditDesigns(user.role) && (tabCount.get("CHECKING") ?? 0) > 0 && (
+        <div className="row">
+          <Link className="btn" href="/review?mode=design">
+            Duyệt lướt {tabCount.get("CHECKING")} design (phím Y / N)
+          </Link>
+        </div>
+      )}
+
       <form className="row" method="get">
+        <input type="hidden" name="tab" value={tab} />
         <input name="q" defaultValue={sp.q} placeholder="Tên, mã #, Item ID…" style={{ width: 260 }} />
-        <select name="scope" defaultValue={sp.scope ?? ""}>
-          <option value="">Thư viện chung</option>
-          <option value="order">Design riêng đơn cá nhân hoá</option>
-        </select>
-        <select name="status" defaultValue={sp.status ?? ""}>
-          <option value="">Đang dùng + chờ kiểm tra</option>
-          {Object.entries(DESIGN_STATUS_LABEL).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v.text}
-            </option>
-          ))}
-        </select>
+        {tab === "ACTIVE" && (
+          <select name="scope" defaultValue={sp.scope ?? ""}>
+            <option value="">Thư viện chung</option>
+            <option value="order">Design riêng đơn cá nhân hoá</option>
+          </select>
+        )}
         <button className="btn secondary">Lọc</button>
       </form>
 
@@ -99,6 +116,9 @@ export default async function DesignsPage({
                     {d.files.length} file · {d.items.length} Item ID
                   </div>
                   {d.status !== "ACTIVE" && <span className={`badge ${st.tone}`}>{st.text}</span>}
+                  {d.files.some((f) => ((f.checks as { warnings?: string[] } | null)?.warnings ?? []).length > 0) && (
+                    <span className="badge warn">Có cảnh báo file</span>
+                  )}
                 </div>
               </Link>
             );
@@ -107,6 +127,11 @@ export default async function DesignsPage({
 
         <section className="card" style={{ alignSelf: "start" }}>
           <h2>Thêm design</h2>
+          {!canEditDesigns(user.role) && (
+            <p className="muted" style={{ marginTop: 0 }}>
+              Design bạn tải lên sẽ nằm ở tab “Chờ kiểm tra” cho tới khi fulfill duyệt.
+            </p>
+          )}
           <DesignUpload mode="new" openAfter />
         </section>
       </div>

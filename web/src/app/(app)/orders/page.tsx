@@ -1,58 +1,120 @@
 import Link from "next/link";
-import { and, asc, count, desc, eq, exists, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { OrderStatus } from "@/db/schema";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
 import { STATUS_LABEL, money, timeAgo } from "@/lib/format";
-import { canEditDesigns } from "@/lib/designs";
-import { CAN_SUBMIT, activeFulfillmentsOf } from "@/lib/fulfill";
+import { MATCH_LABEL, canEditDesigns } from "@/lib/designs";
+import { CAN_SUBMIT, PRINTIFY_STATUS_LABEL, mergeKey } from "@/lib/fulfill";
+import { catalogForExtension, resolveVariant } from "@/lib/products";
+import { fileUrl } from "@/lib/storage";
+import { colorHex } from "@/lib/colors";
+import { CopyBtn } from "@/components/CopyBtn";
+import { DesignZoom } from "@/components/DesignZoom";
 import { BulkBar } from "./BulkBar";
+import { CheckAll, ExpandAll, RowToggle } from "./RowToggle";
 import { SyncNowButton } from "../admin/printify/forms";
+import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne } from "./[id]/actions";
+import { CancelPrintifyButton, ItemOptionsForm, SubmitOrderButton } from "./[id]/forms";
 
-const PAGE_SIZE = 50;
+// Tab = nhóm trạng thái theo từng bước công việc
+const TABS: { key: string; label: string; statuses: OrderStatus[] | null; alert?: boolean }[] = [
+  { key: "all", label: "Tất cả", statuses: null },
+  { key: "design", label: "Cần design", statuses: ["NEW", "NO_DESIGN", "DESIGNING"] },
+  { key: "checking", label: "Chờ kiểm tra", statuses: ["CHECKING"] },
+  { key: "ready", label: "Đủ điều kiện", statuses: ["READY"] },
+  { key: "sent", label: "Đã đi đơn", statuses: ["DRAFTED"] },
+  { key: "producing", label: "Đang SX", statuses: ["PRODUCING"] },
+  { key: "tracked", label: "Có tracking", statuses: ["TRACKED"] },
+  { key: "added", label: "Đã add", statuses: ["ADDED", "DONE"] },
+  { key: "hold", label: "Tạm giữ", statuses: ["ON_HOLD"], alert: true },
+  { key: "failed", label: "Lỗi", statuses: ["FAILED"], alert: true },
+  { key: "cancelled", label: "Huỷ", statuses: ["CANCELLED"] },
+];
+const DESIGNER_TABS = ["design", "checking"];
+const SHIPPED: OrderStatus[] = ["TRACKED", "ADDED", "DONE", "CANCELLED"];
+const MERGEABLE: OrderStatus[] = ["NEW", "NO_DESIGN", "DESIGNING", "CHECKING", "READY", "FAILED"];
 
-export default async function OrdersPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ q?: string; acc?: string; status?: string; page?: string }>;
-}) {
+type SP = {
+  tab?: string;
+  q?: string;
+  acc?: string;
+  from?: string;
+  to?: string;
+  ship?: string;
+  prio?: string;
+  sort?: string;
+  size?: string;
+  page?: string;
+};
+
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<SP> }) {
   const user = await requireUser();
   const sp = await searchParams;
+  const designer = user.role === "DESIGNER";
+  const editor = canEditDesigns(user.role);
+  const seesMoney = user.role !== "DESIGNER";
+  const tabs = designer ? TABS.filter((t) => DESIGNER_TABS.includes(t.key)) : TABS;
+  const tab = tabs.find((t) => t.key === sp.tab) ?? tabs[0];
+  const size = [50, 100, 200].includes(Number(sp.size)) ? Number(sp.size) : 50;
   const page = Math.max(1, Number(sp.page) || 1);
-  const { orders, orderItems, ebayAccounts } = schema;
+  const { orders, orderItems, ebayAccounts, fulfillments } = schema;
   const allowed = await allowedAccountIds(user);
 
-  const conds: SQL[] = [];
-  if (allowed) conds.push(allowed.length ? inArray(orders.accountId, allowed) : sql`false`);
-  if (sp.acc) conds.push(eq(orders.accountId, sp.acc));
-  if (sp.status && sp.status in STATUS_LABEL) conds.push(eq(orders.status, sp.status as OrderStatus));
-  if (sp.q?.trim()) {
-    const q = sp.q.trim();
+  // Điều kiện chung (không tính tab) — dùng để đếm số đơn của từng tab
+  const base: SQL[] = [];
+  if (allowed) base.push(allowed.length ? inArray(orders.accountId, allowed) : sql`false`);
+  if (designer) base.push(inArray(orders.status, ["NEW", "NO_DESIGN", "DESIGNING", "CHECKING"]));
+  if (sp.acc) base.push(eq(orders.accountId, sp.acc));
+  if (sp.from) base.push(gte(orders.createdAt, new Date(`${sp.from}T00:00:00+07:00`)));
+  if (sp.to) base.push(lte(orders.createdAt, new Date(`${sp.to}T23:59:59+07:00`)));
+  const now = new Date();
+  if (sp.ship === "overdue") base.push(and(isNotNull(orders.shipByAt), lt(orders.shipByAt, now), sql`${orders.status} not in ('TRACKED','ADDED','DONE','CANCELLED')`)!);
+  if (sp.ship === "soon")
+    base.push(and(gte(orders.shipByAt, now), lt(orders.shipByAt, new Date(now.getTime() + 86400_000)), sql`${orders.status} not in ('TRACKED','ADDED','DONE','CANCELLED')`)!);
+  if (sp.prio === "1") base.push(eq(orders.priority, true));
+
+  // Tìm: nhiều mã (cách nhau bởi dấu cách / phẩy / xuống dòng) → khớp chính xác mã đơn, tracking, Item ID
+  const terms = (sp.q ?? "").split(/[\s,;]+/).map((t) => t.trim()).filter(Boolean).slice(0, 200);
+  if (terms.length > 1) {
+    base.push(
+      or(
+        inArray(orders.ebayOrderId, terms),
+        exists(db.select({ one: sql`1` }).from(orderItems).where(and(eq(orderItems.orderId, orders.id), inArray(orderItems.itemId, terms)))),
+        exists(db.select({ one: sql`1` }).from(fulfillments).where(and(eq(fulfillments.orderId, orders.id), inArray(fulfillments.trackingNumber, terms)))),
+      )!,
+    );
+  } else if (terms.length === 1) {
+    const q = terms[0];
     const like = `%${q}%`;
-    conds.push(
+    base.push(
       or(
         ilike(orders.ebayOrderId, like),
         ilike(orders.buyerName, like),
         ilike(orders.buyerUsername, like),
-        exists(
-          db
-            .select({ one: sql`1` })
-            .from(orderItems)
-            .where(and(eq(orderItems.orderId, orders.id), or(eq(orderItems.itemId, q), ilike(orderItems.title, like)))),
-        ),
+        exists(db.select({ one: sql`1` }).from(orderItems).where(and(eq(orderItems.orderId, orders.id), or(eq(orderItems.itemId, q), ilike(orderItems.title, like))))),
+        exists(db.select({ one: sql`1` }).from(fulfillments).where(and(eq(fulfillments.orderId, orders.id), eq(fulfillments.trackingNumber, q)))),
       )!,
     );
   }
-  const where = conds.length ? and(...conds) : undefined;
 
-  const scope = allowed ? (allowed.length ? inArray(orders.accountId, allowed) : sql`false`) : undefined;
+  const where = and(...base, ...(tab.statuses ? [inArray(orders.status, tab.statuses)] : []));
+  const orderBy =
+    sp.sort === "ship"
+      ? [desc(orders.priority), sql`${orders.shipByAt} asc nulls last`]
+      : [desc(orders.priority), desc(orders.createdAt)];
+
   const [rows, [{ total }], accounts, statusCounts] = await Promise.all([
     db.query.orders.findMany({
       where,
-      orderBy: [desc(orders.createdAt)],
-      limit: PAGE_SIZE,
-      offset: (page - 1) * PAGE_SIZE,
-      with: { account: { columns: { name: true } }, items: true },
+      orderBy,
+      limit: size,
+      offset: (page - 1) * size,
+      with: {
+        account: { columns: { name: true } },
+        items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true } } } },
+        fulfillments: { orderBy: [desc(fulfillments.createdAt)] },
+      },
     }),
     db.select({ total: count() }).from(orders).where(where),
     db
@@ -60,46 +122,94 @@ export default async function OrdersPage({
       .from(ebayAccounts)
       .where(allowed ? (allowed.length ? inArray(ebayAccounts.id, allowed) : sql`false`) : undefined)
       .orderBy(asc(ebayAccounts.name)),
-    db.select({ status: orders.status, n: count() }).from(orders).where(scope).groupBy(orders.status),
+    db.select({ status: orders.status, n: count() }).from(orders).where(and(...base)).groupBy(orders.status),
   ]);
   const countOf = new Map(statusCounts.map((c) => [c.status, c.n]));
-  const editor = canEditDesigns(user.role);
-  const fl = await activeFulfillmentsOf(rows.map((r) => r.id));
-  const trackingOf = new Map(fl.filter((f) => f.trackingNumber).map((f) => [f.orderId, f.trackingNumber!]));
-  const submittable = editor ? rows.filter((r) => CAN_SUBMIT.includes(r.status)) : [];
-  const chips: [string, string][] = [
-    ["NEW", "Chờ xác nhận design"],
-    ["NO_DESIGN", "Chưa có design"],
-    ["DESIGNING", "Đang làm design"],
-    ["READY", "Đủ điều kiện đi đơn"],
-    ["DRAFTED", "Đã đi đơn"],
-    ["PRODUCING", "Đang sản xuất"],
-    ["TRACKED", "Có tracking"],
-    ["FAILED", "Đi đơn lỗi"],
-  ];
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const link = (p: number) => `/orders?${new URLSearchParams({ ...sp, page: String(p) } as Record<string, string>)}`;
+  const tabCount = (t: (typeof TABS)[number]) =>
+    t.statuses ? t.statuses.reduce((a, s) => a + (countOf.get(s) ?? 0), 0) : statusCounts.reduce((a, c) => a + c.n, 0);
+
+  const types = editor ? await catalogForExtension() : [];
+  const variantOk = new Map<string, boolean>();
+  if (editor) for (const o of rows) for (const it of o.items) variantOk.set(it.id, !!(await resolveVariant(it.productTypeId, it.color, it.size)));
+
+  // Gợi ý gộp: đơn chưa đi, cùng acc + cùng người nhận + cùng địa chỉ
+  const mergeCount = new Map<string, number>();
+  if (editor) {
+    const cand = await db
+      .select({ id: orders.id, accountId: orders.accountId, shipName: orders.shipName, address1: orders.address1, address2: orders.address2, postalCode: orders.postalCode })
+      .from(orders)
+      .where(and(inArray(orders.status, MERGEABLE), ...(allowed ? [allowed.length ? inArray(orders.accountId, allowed) : sql`false`] : [])));
+    const byKey = new Map<string, string[]>();
+    for (const c of cand) {
+      const k = mergeKey(c);
+      if (k) byKey.set(k, [...(byKey.get(k) ?? []), c.id]);
+    }
+    for (const g of byKey.values()) if (g.length > 1) for (const id of g) mergeCount.set(id, g.length - 1);
+  }
+
+  // Tổng giá vốn của các đơn trên trang
+  let pageCost = 0;
+  for (const o of rows) {
+    const f = o.fulfillments.find((x) => x.active && x.externalId);
+    if (f && f.costProduction !== null) pageCost += (f.costProduction ?? 0) + (f.costShipping ?? 0) + (f.costTax ?? 0);
+  }
+
+  const pages = Math.max(1, Math.ceil(total / size));
+  const qs = (patch: Partial<SP>) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries({ ...sp, ...patch })) if (v) p.set(k, String(v));
+    return `/orders?${p}`;
+  };
+  const cents = (n: number) => `$${(n / 100).toFixed(2)}`;
+  const shipTone = (o: (typeof rows)[number]) => {
+    if (!o.shipByAt || SHIPPED.includes(o.status)) return "";
+    const left = o.shipByAt.getTime() - now.getTime();
+    return left < 0 ? "late" : left < 86400_000 ? "soon" : "";
+  };
+  const cols = 8 + (editor ? 1 : 0);
 
   return (
     <>
-      <header>
-        <h1>Đơn hàng</h1>
-        <p className="muted">{total} đơn{user.role === "SELLER" ? " từ các acc của bạn" : ""}</p>
+      <header className="row" style={{ justifyContent: "space-between" }}>
+        <div>
+          <h1>Đơn hàng</h1>
+          <p className="muted" style={{ margin: 0 }}>
+            {total} đơn{user.role === "SELLER" ? " từ các acc của bạn" : ""}
+            {designer ? " cần làm design" : ""}
+          </p>
+        </div>
+        {editor && (
+          <div className="row">
+            {pageCost > 0 && (
+              <span className="costpill" title="Tổng giá vốn Printify của các đơn đang hiện trên trang">
+                Giá vốn trang này: <strong>{cents(pageCost)}</strong>
+              </span>
+            )}
+            <SyncNowButton />
+          </div>
+        )}
       </header>
 
-      <div className="chips">
-        <Link className={`chip ${!sp.status ? "on" : ""}`} href="/orders">
-          Tất cả
-        </Link>
-        {chips.map(([k, t]) => (
-          <Link key={k} className={`chip ${sp.status === k ? "on" : ""}`} href={`/orders?status=${k}`}>
-            {t} <b>{countOf.get(k as OrderStatus) ?? 0}</b>
-          </Link>
-        ))}
-      </div>
+      <nav className="tabs">
+        {tabs.map((t) => {
+          const n = tabCount(t);
+          return (
+            <Link key={t.key} href={qs({ tab: t.key, page: undefined })} className={`${tab.key === t.key ? "on" : ""} ${t.alert && n ? "alert" : ""}`}>
+              {t.label} <b>{n}</b>
+            </Link>
+          );
+        })}
+      </nav>
 
-      <form className="row" method="get">
-        <input name="q" defaultValue={sp.q} placeholder="Mã đơn, tên khách, Item ID, tiêu đề…" style={{ width: 280 }} />
+      <form className="row filters" method="get">
+        <input type="hidden" name="tab" value={tab.key} />
+        <textarea
+          name="q"
+          rows={1}
+          defaultValue={sp.q}
+          placeholder="Tìm mã đơn, tracking, Item ID, tên khách… (dán nhiều mã cùng lúc)"
+          style={{ width: 340, resize: "vertical", minHeight: 40, paddingTop: 10 }}
+        />
         <select name="acc" defaultValue={sp.acc ?? ""}>
           <option value="">Tất cả acc</option>
           {accounts.map((a) => (
@@ -108,86 +218,324 @@ export default async function OrdersPage({
             </option>
           ))}
         </select>
-        <select name="status" defaultValue={sp.status ?? ""}>
-          <option value="">Tất cả trạng thái</option>
-          {Object.entries(STATUS_LABEL).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v.text}
-            </option>
-          ))}
+        <label className="inline">
+          Get từ <input type="date" name="from" defaultValue={sp.from} />
+        </label>
+        <label className="inline">
+          đến <input type="date" name="to" defaultValue={sp.to} />
+        </label>
+        <select name="ship" defaultValue={sp.ship ?? ""}>
+          <option value="">Mọi hạn ship</option>
+          <option value="overdue">Quá hạn ship</option>
+          <option value="soon">Hết hạn trong 24 giờ</option>
+        </select>
+        <select name="prio" defaultValue={sp.prio ?? ""}>
+          <option value="">Mọi đơn</option>
+          <option value="1">Chỉ đơn ưu tiên</option>
+        </select>
+        <select name="sort" defaultValue={sp.sort ?? ""}>
+          <option value="">Mới get trước</option>
+          <option value="ship">Hạn ship gần nhất trước</option>
+        </select>
+        <select name="size" defaultValue={String(size)}>
+          <option value="50">50 / trang</option>
+          <option value="100">100 / trang</option>
+          <option value="200">200 / trang</option>
         </select>
         <button className="btn secondary">Lọc</button>
+        <Link className="btn small secondary" href={`/orders?tab=${tab.key}`} style={{ alignSelf: "center" }}>
+          Xoá lọc
+        </Link>
       </form>
 
-      {editor && (
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <BulkBar count={submittable.length} />
-          <SyncNowButton />
+      {editor && tab.key === "design" && (countOf.get("NEW") ?? 0) > 0 && (
+        <div className="row">
+          <Link className="btn" href="/review?mode=match">
+            Duyệt lướt {countOf.get("NEW")} đơn chờ xác nhận design (phím Y / N)
+          </Link>
         </div>
       )}
 
+      {editor && <BulkBar types={types} />}
+
+      <div className="row" style={{ justifyContent: "flex-end" }}>
+        <ExpandAll />
+      </div>
+
       <section className="tablewrap">
-        <table>
+        <table className="orders">
           <thead>
             <tr>
-              {submittable.length > 0 && <th />}
+              {editor && (
+                <th style={{ width: 34 }}>
+                  <CheckAll />
+                </th>
+              )}
+              <th style={{ width: 28 }} />
+              <th>Design</th>
+              <th>Đơn</th>
               <th>Sản phẩm</th>
-              <th>Đơn · Acc</th>
               <th>Trạng thái</th>
               <th>Hạn ship</th>
-              <th>Doanh thu</th>
-              <th>Get lúc</th>
+              <th>Tracking</th>
+              <th>{seesMoney ? "Tiền" : ""}</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={7} className="muted">
-                  Chưa có đơn. Đơn sẽ xuất hiện khi seller bấm Get ở trang chi tiết đơn trên eBay.
+                <td colSpan={cols} className="muted">
+                  Không có đơn nào.
                 </td>
               </tr>
             )}
             {rows.map((o) => {
               const first = o.items[0];
               const st = STATUS_LABEL[o.status];
-              return (
-                <tr key={o.id}>
-                  {submittable.length > 0 && (
+              const f = o.fulfillments.find((x) => x.active && x.externalId);
+              const lastErr = o.fulfillments.find((x) => !x.active && x.error);
+              const front = first?.design?.files.find((x) => x.position === "FRONT") ?? first?.design?.files[0];
+              const cost = f && f.costProduction !== null ? (f.costProduction ?? 0) + (f.costShipping ?? 0) + (f.costTax ?? 0) : null;
+              const tone = shipTone(o);
+              const merge = mergeCount.get(o.id);
+              return [
+                <tr key={o.id} className={o.priority ? "prio" : ""}>
+                  {editor && (
                     <td>
-                      {CAN_SUBMIT.includes(o.status) && (
-                        <input type="checkbox" name="ids" value={o.id} form="bulk" style={{ height: 16, width: 16 }} aria-label={`Chọn đơn ${o.ebayOrderId}`} />
-                      )}
+                      <input type="checkbox" name="ids" value={o.id} form="bulk" style={{ height: 16, width: 16 }} aria-label={`Chọn đơn ${o.ebayOrderId}`} />
                     </td>
                   )}
                   <td>
-                    <div className="row" style={{ flexWrap: "nowrap" }}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {first?.imageUrl ? <img className="thumb" src={first.imageUrl} alt="" /> : <span className="thumb" />}
-                      <div>
-                        <Link href={`/orders/${o.id}`}>
-                          <strong>{first?.title ?? "(không có sản phẩm)"}</strong>
-                        </Link>
-                        <div className="muted">
-                          {first?.variation ?? ""}
-                          {o.items.length > 1 ? ` · +${o.items.length - 1} sản phẩm` : ""}
-                        </div>
-                        {o.personalized && <span className="badge blue">Cá nhân hoá</span>}
-                      </div>
+                    <RowToggle id={o.id} />
+                  </td>
+                  <td>
+                    {front?.previewPath ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img className="thumb design" src={fileUrl(front.previewPath)} alt="" />
+                    ) : first?.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img className="thumb faded" src={first.imageUrl} alt="" title="Chưa có design" />
+                    ) : (
+                      <span className="thumb" />
+                    )}
+                  </td>
+                  <td>
+                    <CopyBtn text={o.ebayOrderId} />
+                    <div className="muted">{o.account.name}</div>
+                    {o.priority && <span className="badge bad">Ưu tiên</span>}
+                  </td>
+                  <td style={{ maxWidth: 340 }}>
+                    <Link href={`/orders/${o.id}`} className="title1">
+                      {first?.title ?? "(không có sản phẩm)"}
+                    </Link>
+                    <div className="muted">
+                      {[first?.productType?.name, first?.color, first?.size].filter(Boolean).join(" · ") || first?.variation || ""}
+                      {o.items.length > 1 ? ` · +${o.items.length - 1} món` : ""}
+                    </div>
+                    <div className="row" style={{ gap: 4, marginTop: 2 }}>
+                      {o.personalized && <span className="badge blue">Cá nhân hoá</span>}
+                      {merge && <span className="badge warn">Gộp được với {merge} đơn</span>}
                     </div>
                   </td>
                   <td>
-                    {o.ebayOrderId}
-                    <div className="muted">{o.account.name}</div>
+                    <span className={`badge ${st.tone}`}>{st.text}</span>
+                    {o.holdReason && <div className="muted small">{o.holdReason}</div>}
+                    {o.ebayCancel === "CANCELED" && f && <div className="badge bad">Còn đơn Printify!</div>}
+                  </td>
+                  <td className={`ship ${tone}`}>
+                    {o.shipBy ?? "—"}
+                    {tone === "late" && <div className="small">Quá hạn</div>}
+                    {tone === "soon" && <div className="small">Còn dưới 24 giờ</div>}
                   </td>
                   <td>
-                    <span className={`badge ${st.tone}`}>{st.text}</span>
-                    {trackingOf.get(o.id) && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{trackingOf.get(o.id)}</div>}
+                    {f?.trackingNumber ? (
+                      <>
+                        <CopyBtn text={f.trackingNumber} />
+                        <div className="muted small">{f.carrier ?? ""}</div>
+                      </>
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
                   </td>
-                  <td>{o.shipBy ?? "—"}</td>
-                  <td>{money(o.earnings, o.currency)}</td>
-                  <td className="muted">{timeAgo(o.createdAt)}</td>
-                </tr>
-              );
+                  <td>
+                    {seesMoney && (
+                      <>
+                        {money(o.earnings, o.currency)}
+                        {editor && cost !== null && <div className="muted small">vốn {cents(cost)}</div>}
+                      </>
+                    )}
+                    <div className="muted small">{timeAgo(o.createdAt)}</div>
+                  </td>
+                </tr>,
+                <tr key={`x-${o.id}`} id={`x-${o.id}`} className="xrow" hidden>
+                  <td colSpan={cols}>
+                    <div className="xgrid">
+                      <div className="form" style={{ gap: 10 }}>
+                        {o.items.map((it) => {
+                          const m = MATCH_LABEL[it.matchType];
+                          const df = it.design?.files.find((x) => x.position === "FRONT") ?? it.design?.files[0];
+                          return (
+                            <div key={it.id} className="itembox">
+                              <div className="designrow">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                {it.imageUrl ? <img className="thumb lg" src={it.imageUrl} alt="" /> : <span className="thumb lg" />}
+                                {df?.previewPath ? (
+                                  <DesignZoom
+                                    preview={fileUrl(df.previewPath)}
+                                    full={fileUrl(df.storagePath)}
+                                    title={`#${it.design!.code} ${it.design!.title}`}
+                                    shirtColor={it.color}
+                                    shirtHex={colorHex(it.color)}
+                                  />
+                                ) : (
+                                  <div className="dprev small">
+                                    <span className="muted small">Chưa có design</span>
+                                  </div>
+                                )}
+                                <div className="form" style={{ gap: 6, flex: 1 }}>
+                                  <div>
+                                    <strong>{it.title}</strong>
+                                    <div className="muted">
+                                      {it.variation ? `${it.variation} · ` : ""}SL {it.quantity} · Item {it.itemId}
+                                    </div>
+                                  </div>
+                                  <div className="row" style={{ gap: 6 }}>
+                                    <span className={`badge ${m.tone}`}>
+                                      {m.text}
+                                      {it.matchType === "POSSIBLE" && it.matchScore ? ` · giống ${it.matchScore}%` : ""}
+                                    </span>
+                                    {it.design && (
+                                      <Link href={`/designs/${it.design.id}`}>
+                                        #{it.design.code} {it.design.title}
+                                      </Link>
+                                    )}
+                                    {editor && (
+                                      <span className={`badge ${variantOk.get(it.id) ? "good" : "bad"}`}>
+                                        {variantOk.get(it.id) ? "Printify có màu/size" : "Chưa khớp phôi Printify"}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {editor && it.matchType === "POSSIBLE" && (
+                                    <div className="row">
+                                      <form action={confirmMatch}>
+                                        <input type="hidden" name="orderItemId" value={it.id} />
+                                        <button className="btn small">Đúng design này</button>
+                                      </form>
+                                      <form action={rejectMatch}>
+                                        <input type="hidden" name="orderItemId" value={it.id} />
+                                        <button className="btn small secondary">Không phải</button>
+                                      </form>
+                                    </div>
+                                  )}
+                                  {editor && !f && (
+                                    <ItemOptionsForm orderItemId={it.id} types={types} productTypeId={it.productTypeId} color={it.color} size={it.size} />
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {o.buyerNote && (
+                          <div className="notice warn">
+                            <strong>Ghi chú khách:</strong> {o.buyerNote}
+                            {o.personalizationText && (
+                              <div>
+                                Nội dung in: <strong>{o.personalizationText}</strong>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="form" style={{ gap: 10 }}>
+                        {!designer && (
+                          <div className="card tight">
+                            <strong>Giao tới</strong>
+                            <div>{o.shipName ?? o.buyerName}</div>
+                            <div className="muted">
+                              {[o.address1, o.address2].filter(Boolean).join(", ")}
+                              <br />
+                              {[o.city, o.state, o.postalCode].filter(Boolean).join(", ")} · {o.country}
+                            </div>
+                          </div>
+                        )}
+                        {f && (
+                          <div className="card tight">
+                            <strong>Printify {f.externalId}</strong>
+                            <div className="muted">
+                              {PRINTIFY_STATUS_LABEL[f.status ?? ""] ?? f.status}
+                              {editor && cost !== null && ` · vốn ${cents(cost)}`}
+                            </div>
+                            {f.error && <div className="badge bad">{f.error}</div>}
+                          </div>
+                        )}
+
+                        {/* Nút thao tác nhanh theo trạng thái */}
+                        <div className="row">
+                          {editor && (o.status === "NO_DESIGN" || o.status === "NEW") && (
+                            <>
+                              <Link className="btn small" href={`/orders/${o.id}`}>
+                                Tải / gắn design
+                              </Link>
+                              <form action={setDesigning}>
+                                <input type="hidden" name="orderId" value={o.id} />
+                                <input type="hidden" name="on" value="1" />
+                                <button className="btn small secondary">Đã gửi làm design</button>
+                              </form>
+                            </>
+                          )}
+                          {designer && (
+                            <Link className="btn small" href={`/orders/${o.id}`}>
+                              Tải design cho đơn này
+                            </Link>
+                          )}
+                          {editor && o.status === "CHECKING" && (
+                            <Link className="btn small" href={`/designs/${first?.design?.id ?? ""}`}>
+                              Kiểm tra design
+                            </Link>
+                          )}
+                          {editor && CAN_SUBMIT.includes(o.status) && !f && (
+                            <>
+                              {lastErr && <div className="notice bad small">Lỗi lần trước: {lastErr.error}</div>}
+                              <SubmitOrderButton orderId={o.id} retry={o.status === "FAILED"} />
+                            </>
+                          )}
+                          {editor && f && !["TRACKED", "ADDED", "DONE"].includes(o.status) && (
+                            <form action={syncOne}>
+                              <input type="hidden" name="fulfillmentId" value={f.id} />
+                              <button className="btn small secondary">Đồng bộ đơn này</button>
+                            </form>
+                          )}
+                          {editor && f && (o.status === "CANCELLED" || o.status === "ON_HOLD") && ["on-hold", "pending", "cost-calculation"].includes(f.status ?? "") && (
+                            <CancelPrintifyButton fulfillmentId={f.id} />
+                          )}
+                          {!designer && o.status === "ON_HOLD" && (
+                            <form action={releaseAction}>
+                              <input type="hidden" name="orderId" value={o.id} />
+                              <button className="btn small">{o.ebayCancel === "REQUESTED" ? "Khách vẫn lấy" : "Bỏ tạm giữ"}</button>
+                            </form>
+                          )}
+                          {!designer && !["ON_HOLD", "CANCELLED", "ADDED", "DONE"].includes(o.status) && (
+                            <form action={holdAction}>
+                              <input type="hidden" name="orderId" value={o.id} />
+                              <button className="btn small secondary">Tạm giữ</button>
+                            </form>
+                          )}
+                          {!designer && (
+                            <form action={priorityAction}>
+                              <input type="hidden" name="orderId" value={o.id} />
+                              <button className="btn small secondary">{o.priority ? "Bỏ ưu tiên" : "Ưu tiên"}</button>
+                            </form>
+                          )}
+                          <Link className="btn small secondary" href={`/orders/${o.id}`}>
+                            Mở đơn
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                </tr>,
+              ];
             })}
           </tbody>
         </table>
@@ -196,7 +544,7 @@ export default async function OrdersPage({
       {pages > 1 && (
         <div className="row">
           {page > 1 && (
-            <Link className="btn small secondary" href={link(page - 1)}>
+            <Link className="btn small secondary" href={qs({ page: String(page - 1) })}>
               Trước
             </Link>
           )}
@@ -204,7 +552,7 @@ export default async function OrdersPage({
             Trang {page}/{pages}
           </span>
           {page < pages && (
-            <Link className="btn small secondary" href={link(page + 1)}>
+            <Link className="btn small secondary" href={qs({ page: String(page + 1) })}>
               Sau
             </Link>
           )}
