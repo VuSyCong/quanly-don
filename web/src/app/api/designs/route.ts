@@ -3,6 +3,7 @@ import { db, schema } from "@/lib/db";
 import { getCurrentUser, logActivity } from "@/lib/auth";
 import { canEditDesigns, canUploadDesigns, orderItemForUser, parseItemIds, setDesignItemIds } from "@/lib/designs";
 import { checkFile, saveDesignFile } from "@/lib/storage";
+import { LinkError, collectFiles } from "@/lib/remote";
 import { matchOrder, rematchOpenOrders } from "@/lib/matching";
 
 const { designs, designFiles, orderItems } = schema;
@@ -20,9 +21,14 @@ export async function POST(req: Request) {
   // Fulfill/admin tải lên là dùng ngay; designer tải lên phải chờ kiểm tra
   const needsCheck = !canEditDesigns(user.role) || String(form.get("needsCheck") ?? "") === "1";
 
-  const files = form.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
-  const positions = form.getAll("positions").map(String);
-  if (!files.length) return Response.json({ error: "Chọn ít nhất 1 file design." }, { status: 400 });
+  let files: File[];
+  let positions: string[];
+  try {
+    ({ files, positions } = await collectFiles(form!));
+  } catch (e) {
+    return Response.json({ error: e instanceof LinkError ? e.message : "Không đọc được file." }, { status: 400 });
+  }
+  if (!files.length) return Response.json({ error: "Chọn ít nhất 1 file design hoặc dán link." }, { status: 400 });
   for (const f of files) {
     const err = checkFile(f);
     if (err) return Response.json({ error: err }, { status: 400 });

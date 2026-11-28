@@ -1,47 +1,36 @@
-import Link from "next/link";
 import { ROLE_LABEL } from "@/lib/format";
 import type { ReactNode } from "react";
 import { requireUser, isAdminLike } from "@/lib/auth";
 import { canEditDesigns, canUploadDesigns } from "@/lib/designs";
 import { count, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
+import { Sidebar, type NavItem } from "@/components/Sidebar";
 import { logout } from "../login/actions";
-
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
   const admin = isAdminLike(user.role);
-  // Số design chờ kiểm tra hiện cạnh menu để fulfill biết có việc
+  // Số design chờ kiểm tra hiện trên menu để fulfill biết có việc
   const [{ n: checking }] = canEditDesigns(user.role)
     ? await db.select({ n: count() }).from(schema.designs).where(eq(schema.designs.status, "CHECKING"))
     : [{ n: 0 }];
+
+  const items: NavItem[] = [{ href: "/orders", match: "/orders", label: "Đơn hàng", icon: "truck" }];
+  if (canUploadDesigns(user.role))
+    items.push({ href: checking ? "/designs?tab=CHECKING" : "/designs", match: "/designs", label: "Thư viện design", icon: "image", count: checking });
+  if (canEditDesigns(user.role)) items.push({ href: "/review", match: "/review", label: "Duyệt lướt", icon: "bolt" });
+  if (admin) {
+    items.push(
+      { href: "/admin/users", match: "/admin/users", label: "Người dùng và phân quyền", icon: "users", groupStart: true },
+      { href: "/admin/accounts", match: "/admin/accounts", label: "Seller và acc eBay", icon: "store" },
+      { href: "/admin/product-types", match: "/admin/product-types", label: "Loại phôi", icon: "shirt" },
+    );
+    if (user.role === "ADMIN") items.push({ href: "/admin/printify", match: "/admin/printify", label: "Kết nối Printify", icon: "plug" });
+  }
+
   return (
     <div className="shell">
-      <nav className={`nav ${admin ? "admin" : ""}`} aria-label="Menu chính">
-        <span className="brand">Quản lý đơn eBay</span>
-        <span className="who">
-          {ROLE_LABEL[user.role]} · {user.name}
-        </span>
-        <Link href="/orders">Đơn hàng</Link>
-        {canUploadDesigns(user.role) && (
-          <Link href={checking ? "/designs?tab=CHECKING" : "/designs"}>
-            Thư viện design{checking > 0 && <span className="navcount">{checking}</span>}
-          </Link>
-        )}
-        {canEditDesigns(user.role) && <Link href="/review">Duyệt lướt</Link>}
-        {admin && (
-          <>
-            <span className="sep" />
-            <Link href="/admin/users">Người dùng và phân quyền</Link>
-            <Link href="/admin/accounts">Seller và acc eBay</Link>
-            <Link href="/admin/product-types">Loại phôi</Link>
-            {user.role === "ADMIN" && <Link href="/admin/printify">Kết nối Printify</Link>}
-          </>
-        )}
-        <form action={logout}>
-          <button type="submit">Đăng xuất</button>
-        </form>
-      </nav>
+      <Sidebar items={items} who={`${ROLE_LABEL[user.role]} · ${user.name}`} admin={admin} logoutAction={logout} />
       <main className="main">{children}</main>
     </div>
   );

@@ -9,10 +9,10 @@ import { CAN_SUBMIT, PRINTIFY_STATUS_LABEL, mergeKey } from "@/lib/fulfill";
 import { catalogForExtension, resolveVariant } from "@/lib/products";
 import { fileUrl } from "@/lib/storage";
 import { colorHex } from "@/lib/colors";
-import { CopyBtn } from "@/components/CopyBtn";
-import { DesignZoom } from "@/components/DesignZoom";
+import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
+import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
 import { BulkBar } from "./BulkBar";
-import { CheckAll, ExpandAll, RowToggle } from "./RowToggle";
+import { CheckAll, ExpandAll, RowToggle, TitleToggle } from "./RowToggle";
 import { SyncNowButton } from "../admin/printify/forms";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne } from "./[id]/actions";
 import { CancelPrintifyButton, ItemOptionsForm, SubmitOrderButton } from "./[id]/forms";
@@ -153,6 +153,31 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     const f = o.fulfillments.find((x) => x.active && x.externalId);
     if (f && f.costProduction !== null) pageCost += (f.costProduction ?? 0) + (f.costShipping ?? 0) + (f.costTax ?? 0);
   }
+
+  // Dữ liệu cho khung so sánh mẫu eBay | design (theo thứ tự trên trang)
+  const compare: CompareEntry[] = rows.flatMap((o) =>
+    o.items.map((it) => {
+      const df = it.design?.files.find((x) => x.position === "FRONT") ?? it.design?.files[0];
+      return {
+        key: it.id,
+        orderId: o.id,
+        ebayOrderId: o.ebayOrderId,
+        title: it.title,
+        variation: [it.variation, it.color].filter(Boolean).join(" · ") || null,
+        ebayImage: it.imageUrl,
+        designId: it.design?.id ?? null,
+        designTitle: it.design ? `#${it.design.code} ${it.design.title}` : null,
+        designPreview: df?.previewPath ? fileUrl(df.previewPath) : null,
+        designFull: df ? fileUrl(df.storagePath) : null,
+        designStatus: it.design?.status ?? null,
+        matchType: it.matchType,
+        matchScore: it.matchScore,
+        shirtColor: it.color,
+        shirtHex: colorHex(it.color),
+        personalizationText: o.personalizationText,
+      };
+    }),
+  );
 
   const pages = Math.max(1, Math.ceil(total / size));
   const qs = (patch: Partial<SP>) => {
@@ -309,25 +334,32 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     <RowToggle id={o.id} />
                   </td>
                   <td>
-                    {front?.previewPath ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img className="thumb design" src={fileUrl(front.previewPath)} alt="" />
-                    ) : first?.imageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img className="thumb faded" src={first.imageUrl} alt="" title="Chưa có design" />
-                    ) : (
-                      <span className="thumb" />
+                    {first && (
+                      <CompareTrigger k={first.id}>
+                        {front?.previewPath ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img className="thumb design" src={fileUrl(front.previewPath)} alt="" />
+                        ) : first.imageUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img className="thumb faded" src={first.imageUrl} alt="" title="Chưa có design" />
+                        ) : (
+                          <span className="thumb" />
+                        )}
+                      </CompareTrigger>
                     )}
                   </td>
                   <td>
-                    <CopyBtn text={o.ebayOrderId} />
+                    <span className="copywrap">
+                      <Link href={`/orders/${o.id}`} className="orderlink">
+                        {o.ebayOrderId}
+                      </Link>
+                      <CopyIcon text={o.ebayOrderId} title="Copy mã đơn" />
+                    </span>
                     <div className="muted">{o.account.name}</div>
                     {o.priority && <span className="badge bad">Ưu tiên</span>}
                   </td>
                   <td style={{ maxWidth: 340 }}>
-                    <Link href={`/orders/${o.id}`} className="title1">
-                      {first?.title ?? "(không có sản phẩm)"}
-                    </Link>
+                    <TitleToggle id={o.id} title={first?.title ?? "(không có sản phẩm)"} />
                     <div className="muted">
                       {[first?.productType?.name, first?.color, first?.size].filter(Boolean).join(" · ") || first?.variation || ""}
                       {o.items.length > 1 ? ` · +${o.items.length - 1} món` : ""}
@@ -377,26 +409,27 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                           return (
                             <div key={it.id} className="itembox">
                               <div className="designrow">
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                {it.imageUrl ? <img className="thumb lg" src={it.imageUrl} alt="" /> : <span className="thumb lg" />}
-                                {df?.previewPath ? (
-                                  <DesignZoom
-                                    preview={fileUrl(df.previewPath)}
-                                    full={fileUrl(df.storagePath)}
-                                    title={`#${it.design!.code} ${it.design!.title}`}
-                                    shirtColor={it.color}
-                                    shirtHex={colorHex(it.color)}
-                                  />
-                                ) : (
-                                  <div className="dprev small">
-                                    <span className="muted small">Chưa có design</span>
-                                  </div>
-                                )}
+                                <CompareTrigger k={it.id}>
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  {it.imageUrl ? <img className="thumb lg" src={it.imageUrl} alt="" /> : <span className="thumb lg" />}
+                                </CompareTrigger>
+                                <CompareTrigger k={it.id}>
+                                  {df?.previewPath ? (
+                                    <div className="dprev small">
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img src={fileUrl(df.previewPath)} alt="" />
+                                    </div>
+                                  ) : (
+                                    <div className="dprev small">
+                                      <span className="muted small">Chưa có design</span>
+                                    </div>
+                                  )}
+                                </CompareTrigger>
                                 <div className="form" style={{ gap: 6, flex: 1 }}>
                                   <div>
                                     <strong>{it.title}</strong>
                                     <div className="muted">
-                                      {it.variation ? `${it.variation} · ` : ""}SL {it.quantity} · Item {it.itemId}
+                                      {it.variation ? `${it.variation} · ` : ""}SL {it.quantity} · Item <CopyBtn text={it.itemId} />
                                     </div>
                                   </div>
                                   <div className="row" style={{ gap: 6 }}>
@@ -540,6 +573,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           </tbody>
         </table>
       </section>
+
+      <CompareHost entries={compare} canAct={editor} />
 
       {pages > 1 && (
         <div className="row">

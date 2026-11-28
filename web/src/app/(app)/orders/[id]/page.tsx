@@ -9,7 +9,8 @@ import { POSITIONS, fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne, unlinkDesign } from "./actions";
 import { CancelPrintifyButton, ItemOptionsForm, LinkDesignForm, SubmitOrderButton } from "./forms";
-import { DesignZoom } from "@/components/DesignZoom";
+import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
+import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
 import { colorHex } from "@/lib/colors";
 import { desc } from "drizzle-orm";
 import { catalogForExtension, resolveVariant } from "@/lib/products";
@@ -37,6 +38,27 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   for (const it of order.items) variantOk.set(it.id, !!(await resolveVariant(it.productTypeId, it.color, it.size)));
   const activeF = order.fulfillments.find((f) => f.active && f.externalId);
   const lastError = order.fulfillments.find((f) => !f.active && f.error);
+  const compare: CompareEntry[] = order.items.map((it) => {
+    const df = it.design?.files.find((x) => x.position === "FRONT") ?? it.design?.files[0];
+    return {
+      key: it.id,
+      orderId: order.id,
+      ebayOrderId: order.ebayOrderId,
+      title: it.title,
+      variation: [it.variation, it.color].filter(Boolean).join(" · ") || null,
+      ebayImage: it.imageUrl,
+      designId: it.design?.id ?? null,
+      designTitle: it.design ? `#${it.design.code} ${it.design.title}` : null,
+      designPreview: df?.previewPath ? fileUrl(df.previewPath) : null,
+      designFull: df ? fileUrl(df.storagePath) : null,
+      designStatus: it.design?.status ?? null,
+      matchType: it.matchType,
+      matchScore: it.matchScore,
+      shirtColor: it.color,
+      shirtHex: colorHex(it.color),
+      personalizationText: order.personalizationText,
+    };
+  });
   const cents = (n: number | null) => (n === null || n === undefined ? "—" : `$${(n / 100).toFixed(2)}`);
   const costTotal = activeF && activeF.costProduction !== null ? (activeF.costProduction ?? 0) + (activeF.costShipping ?? 0) + (activeF.costTax ?? 0) : null;
 
@@ -46,6 +68,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
       <header>
         <div className="row">
           <h1>Đơn {order.ebayOrderId}</h1>
+          <CopyIcon text={order.ebayOrderId} title="Copy mã đơn" />
           <span className={`badge ${st.tone}`}>{st.text}</span>
           {order.personalized && <span className="badge blue">Cá nhân hoá</span>}
           {order.priority && <span className="badge bad">Ưu tiên</span>}
@@ -122,8 +145,10 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
               return (
                 <div key={it.id} className="itembox">
                   <div className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {it.imageUrl ? <img className="thumb" src={it.imageUrl} alt="" /> : <span className="thumb" />}
+                    <CompareTrigger k={it.id}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {it.imageUrl ? <img className="thumb" src={it.imageUrl} alt="" /> : <span className="thumb" />}
+                    </CompareTrigger>
                     <div style={{ flex: 1 }}>
                       <strong>{it.title}</strong>
                       <div className="muted">
@@ -164,17 +189,12 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
 
                   {it.design && (
                     <div className="designrow">
-                      {front?.previewPath ? (
-                        <DesignZoom
-                          preview={fileUrl(front.previewPath)}
-                          full={fileUrl(front.storagePath)}
-                          title={`#${it.design.code} ${it.design.title}`}
-                          shirtColor={it.color}
-                          shirtHex={colorHex(it.color)}
-                        />
-                      ) : (
-                        <div className="dprev small" />
-                      )}
+                      <CompareTrigger k={it.id}>
+                        <div className="dprev small">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          {front?.previewPath ? <img src={fileUrl(front.previewPath)} alt="" /> : null}
+                        </div>
+                      </CompareTrigger>
                       <div className="form" style={{ gap: 6 }}>
                         <div>
                           {editor ? (
@@ -275,7 +295,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
               <dd>
                 {activeF.trackingNumber ? (
                   <>
-                    <strong>{activeF.trackingNumber}</strong> {activeF.carrier ? `· ${activeF.carrier}` : ""}{" "}
+                    <CopyBtn text={activeF.trackingNumber} /> {activeF.carrier ? `· ${activeF.carrier}` : ""}{" "}
                     {activeF.trackingUrl && (
                       <a href={activeF.trackingUrl} target="_blank" rel="noreferrer">
                         Xem
@@ -355,6 +375,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         </section>
         </>)}
       </div>
+      <CompareHost entries={compare} canAct={editor} />
     </>
   );
 }

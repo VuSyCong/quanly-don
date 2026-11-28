@@ -4,17 +4,16 @@ import { useState } from "react";
 
 /** Nút mở/thu phần chi tiết của một dòng đơn (dòng chi tiết có id="x-<orderId>"). */
 export function RowToggle({ id }: { id: string }) {
-  const [open, setOpen] = useState(false);
   return (
     <button
       type="button"
-      className={`rowtoggle ${open ? "open" : ""}`}
-      aria-expanded={open}
-      aria-label={open ? "Thu gọn" : "Mở rộng"}
-      onClick={() => {
+      className="rowtoggle"
+      aria-label="Mở rộng / thu gọn"
+      onClick={(e) => {
         const row = document.getElementById(`x-${id}`);
-        if (row) row.hidden = open;
-        setOpen(!open);
+        if (!row) return;
+        row.hidden = !row.hidden;
+        e.currentTarget.classList.toggle("open", !row.hidden);
       }}
     >
       ▸
@@ -51,5 +50,23 @@ export function CheckAll() {
         document.dispatchEvent(new Event("change"));
       }}
     />
+  );
+}
+
+/** Tên sản phẩm: bấm để mở/thu dòng chi tiết (giống nút ▸). */
+export function TitleToggle({ id, title }: { id: string; title: string }) {
+  return (
+    <button
+      type="button"
+      className="title1 titlebtn"
+      onClick={() => {
+        const row = document.getElementById(`x-${id}`);
+        if (!row) return;
+        row.hidden = !row.hidden;
+        row.previousElementSibling?.querySelector("button.rowtoggle")?.classList.toggle("open", !row.hidden);
+      }}
+    >
+      {title}
+    </button>
   );
 }

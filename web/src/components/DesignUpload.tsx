@@ -26,6 +26,8 @@ export function DesignUpload({ mode, designId, orderItemId, defaultTitle, person
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [slots, setSlots] = useState<string[]>(mode === "new" ? ["FRONT", "BACK"] : ["FRONT"]);
+  // Mỗi vị trí chọn tải file hay dán link
+  const [kinds, setKinds] = useState<("file" | "link")[]>(mode === "new" ? ["file", "file"] : ["file"]);
   const [progress, setProgress] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
 
@@ -37,15 +39,24 @@ export function DesignUpload({ mode, designId, orderItemId, defaultTitle, person
     if (orderItemId) out.set("orderItemId", orderItemId);
     let n = 0;
     slots.forEach((pos, i) => {
-      const file = f.get(`file_${i}`);
       const p = String(f.get(`pos_${i}`) ?? pos);
+      if (kinds[i] === "link") {
+        const link = String(f.get(`link_${i}`) ?? "").trim();
+        if (link) {
+          out.append("links", link);
+          out.append("linkPositions", p);
+          n++;
+        }
+        return;
+      }
+      const file = f.get(`file_${i}`);
       if (file instanceof File && file.size > 0) {
         out.append("files", file);
         out.append("positions", p);
         n++;
       }
     });
-    if (!n) return setMsg({ error: "Chọn ít nhất 1 file design." });
+    if (!n) return setMsg({ error: "Chọn ít nhất 1 file design hoặc dán link." });
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", mode === "new" ? "/api/designs" : `/api/designs/${designId}/files`);
@@ -105,10 +116,29 @@ export function DesignUpload({ mode, designId, orderItemId, defaultTitle, person
               </option>
             ))}
           </select>
-          <input type="file" name={`file_${i}`} accept="image/png,image/jpeg,image/webp" style={{ paddingTop: 8 }} />
+          <div className="seg">
+            <button type="button" className={kinds[i] !== "link" ? "on" : ""} onClick={() => setKinds(kinds.map((k, j) => (j === i ? "file" : k)))}>
+              File
+            </button>
+            <button type="button" className={kinds[i] === "link" ? "on" : ""} onClick={() => setKinds(kinds.map((k, j) => (j === i ? "link" : k)))}>
+              Link
+            </button>
+          </div>
+          {kinds[i] === "link" ? (
+            <input name={`link_${i}`} type="url" placeholder="Dán link Google Drive / Dropbox / link ảnh" style={{ flex: 1, minWidth: 0 }} />
+          ) : (
+            <input type="file" name={`file_${i}`} accept="image/png,image/jpeg,image/webp" style={{ paddingTop: 8 }} />
+          )}
         </div>
       ))}
-      <button type="button" className="btn small secondary" onClick={() => setSlots([...slots, "OTHER"])}>
+      <button
+        type="button"
+        className="btn small secondary"
+        onClick={() => {
+          setSlots([...slots, "OTHER"]);
+          setKinds([...kinds, "file"]);
+        }}
+      >
         + Thêm vị trí in
       </button>
       {mode === "new" && (
@@ -117,7 +147,7 @@ export function DesignUpload({ mode, designId, orderItemId, defaultTitle, person
           <input name="note" placeholder="không bắt buộc" />
         </label>
       )}
-      {busy && <div className="muted">Đang tải lên… {progress}%</div>}
+      {busy && <div className="muted">{progress !== null && progress < 100 ? `Đang tải lên… ${progress}%` : "Đang xử lý (tải file từ link, tạo ảnh xem trước)…"}</div>}
       {msg.error && <div className="notice bad">{msg.error}</div>}
       {msg.ok && <div className="notice good">{msg.ok}</div>}
       <button className="btn" disabled={busy}>

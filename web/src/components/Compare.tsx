@@ -1,0 +1,294 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { confirmMatch, rejectMatch, unlinkDesign } from "@/app/(app)/orders/[id]/actions";
+import { approveDesign, rejectDesign } from "@/app/(app)/designs/actions";
+
+export type CompareEntry = {
+  key: string; // orderItemId
+  orderId: string;
+  ebayOrderId: string;
+  title: string;
+  variation: string | null;
+  ebayImage: string | null;
+  designId: string | null;
+  designTitle: string | null;
+  designPreview: string | null;
+  designFull: string | null;
+  designStatus: string | null;
+  matchType: string;
+  matchScore: number | null;
+  shirtColor: string | null;
+  shirtHex: string | null;
+  personalizationText: string | null;
+};
+
+/** Ảnh eBay cỡ lớn: đổi s-l140 / s-l300… thành s-l1600. */
+export function bigEbayImage(url: string | null) {
+  return url ? url.replace(/s-l\d+(\.\w+)/, "s-l1600$1") : null;
+}
+
+/** Bọc ảnh: bấm vào thì mở khung so sánh ở đúng sản phẩm đó. */
+export function CompareTrigger({ k, children, className }: { k: string; children: React.ReactNode; className?: string }) {
+  return (
+    <button
+      type="button"
+      className={`comparetrigger ${className ?? ""}`}
+      title="Bấm để so sánh mẫu eBay và design"
+      onClick={(e) => {
+        e.stopPropagation();
+        window.dispatchEvent(new CustomEvent("qld-compare", { detail: k }));
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+type Bg = "checker" | "black" | "white" | "shirt";
+const BG: Record<Exclude<Bg, "shirt">, string> = {
+  checker: "repeating-conic-gradient(#d9dce1 0% 25%, #fff 0% 50%) 50% / 24px 24px",
+  black: "#111",
+  white: "#fff",
+};
+
+/** Khung so sánh toàn màn hình: mẫu eBay bên trái, design bên phải; xử lý luôn bằng phím Y / N, chuyển đơn bằng ← →. */
+export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canAct: boolean }) {
+  const router = useRouter();
+  const [idx, setIdx] = useState<number | null>(null);
+  const [bg, setBg] = useState<Bg>("shirt");
+  const [zoomL, setZoomL] = useState(false);
+  const [zoomR, setZoomR] = useState(false);
+  const [fullLoaded, setFullLoaded] = useState<Record<string, boolean>>({});
+  const [done, setDone] = useState<Record<string, string>>({});
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const e = idx === null ? null : entries[idx];
+
+  useEffect(() => {
+    const open = (ev: Event) => {
+      const i = entries.findIndex((x) => x.key === (ev as CustomEvent).detail);
+      if (i >= 0) {
+        setIdx(i);
+        setErr("");
+        setAsking(false);
+      }
+    };
+    window.addEventListener("qld-compare", open);
+    return () => window.removeEventListener("qld-compare", open);
+  }, [entries]);
+
+  const go = useCallback(
+    (d: number) => {
+      setAsking(false);
+      setReason("");
+      setErr("");
+      setZoomL(false);
+      setZoomR(false);
+      setIdx((i) => (i === null ? null : Math.min(entries.length - 1, Math.max(0, i + d))));
+    },
+    [entries.length],
+  );
+
+  const mode = !e ? null : e.matchType === "POSSIBLE" ? "match" : e.designStatus === "CHECKING" ? "check" : e.designId ? "linked" : "none";
+
+  const act = useCallback(
+    async (yes: boolean, why?: string) => {
+      if (!e || busy || !canAct || done[e.key]) return;
+      if (mode === "check" && !yes && !why) {
+        setAsking(true);
+        return;
+      }
+      setBusy(true);
+      setErr("");
+      const fd = new FormData();
+      try {
+        if (mode === "match") {
+          fd.set("orderItemId", e.key);
+          await (yes ? confirmMatch(fd) : rejectMatch(fd));
+          setDone((d) => ({ ...d, [e.key]: yes ? "Đã xác nhận đúng" : "Đã bỏ gợi ý" }));
+        } else if (mode === "check" && e.designId) {
+          fd.set("id", e.designId);
+          if (yes) await approveDesign(fd);
+          else {
+            fd.set("reason", why!);
+            const r = await rejectDesign(undefined, fd);
+            if (r?.error) throw new Error(r.error);
+          }
+          setDone((d) => ({ ...d, [e.key]: yes ? "Đã duyệt đạt" : "Đã trả lại" }));
+        } else if (mode === "linked" && !yes) {
+          fd.set("orderItemId", e.key);
+          await unlinkDesign(fd);
+          setDone((d) => ({ ...d, [e.key]: "Đã bỏ ghép" }));
+        } else {
+          setBusy(false);
+          return;
+        }
+        router.refresh();
+        setAsking(false);
+        setReason("");
+        if (idx !== null && idx < entries.length - 1) go(1);
+      } catch (x) {
+        setErr((x as Error).message);
+      }
+      setBusy(false);
+    },
+    [e, busy, canAct, done, mode, router, idx, entries.length, go],
+  );
+
+  useEffect(() => {
+    if (idx === null) return;
+    const onKey = (ev: KeyboardEvent) => {
+      const tag = (ev.target as HTMLElement)?.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT") {
+        if (ev.key === "Escape") setAsking(false);
+        return;
+      }
+      if (ev.key === "Escape") setIdx(null);
+      else if (ev.key === "ArrowRight") go(1);
+      else if (ev.key === "ArrowLeft") go(-1);
+      else if (ev.key.toLowerCase() === "y") act(true);
+      else if (ev.key.toLowerCase() === "n") act(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [idx, go, act]);
+
+  if (!e) return null;
+  const big = bigEbayImage(e.ebayImage);
+  const designSrc = e.designFull && fullLoaded[e.designFull] ? e.designFull : e.designPreview;
+  const background = bg === "shirt" ? e.shirtHex ?? BG.checker : BG[bg];
+
+  return (
+    <div className="cmpbox" role="dialog" aria-label="So sánh mẫu eBay và design">
+      <div className="zoombar">
+        <strong>
+          Đơn {e.ebayOrderId} · {idx! + 1}/{entries.length}
+        </strong>
+        <span className="muted">{e.title}</span>
+        <span className="grow" />
+        <button type="button" onClick={() => go(-1)} disabled={idx === 0}>
+          ← Trước
+        </button>
+        <button type="button" onClick={() => go(1)} disabled={idx === entries.length - 1}>
+          Sau →
+        </button>
+        <span className="sepv" />
+        <button type="button" onClick={() => setIdx(null)}>
+          Đóng (Esc)
+        </button>
+      </div>
+
+      <div className="cmpgrid">
+        <div className="cmppane">
+          <div className="cmphead">
+            Mẫu eBay <span className="muted">{e.variation ?? ""}</span>
+          </div>
+          <div className={`cmpimg ${zoomL ? "zoomed" : ""}`} style={{ background: "#fff" }} onClick={() => setZoomL(!zoomL)}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {big ? <img src={big} alt="" /> : <span className="muted">Không có ảnh eBay</span>}
+          </div>
+        </div>
+        <div className="cmppane">
+          <div className="cmphead">
+            {e.designTitle ? <>Design {e.designTitle}</> : "Chưa có design"}
+            <span className="grow" />
+            <span className="muted">Nền:</span>
+            {e.shirtHex && (
+              <button type="button" className={bg === "shirt" ? "on" : ""} onClick={() => setBg("shirt")}>
+                Áo {e.shirtColor}
+              </button>
+            )}
+            <button type="button" className={bg === "checker" || (bg === "shirt" && !e.shirtHex) ? "on" : ""} onClick={() => setBg("checker")}>
+              Caro
+            </button>
+            <button type="button" className={bg === "black" ? "on" : ""} onClick={() => setBg("black")}>
+              Đen
+            </button>
+            <button type="button" className={bg === "white" ? "on" : ""} onClick={() => setBg("white")}>
+              Trắng
+            </button>
+          </div>
+          <div className={`cmpimg ${zoomR ? "zoomed" : ""}`} style={{ background }} onClick={() => setZoomR(!zoomR)}>
+            {designSrc ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={designSrc} alt="" />
+            ) : (
+              <span className="muted">Chưa có design</span>
+            )}
+            {e.designFull && !fullLoaded[e.designFull] && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={e.designFull}
+                alt=""
+                style={{ display: "none" }}
+                onLoad={() => setFullLoaded((m) => ({ ...m, [e.designFull!]: true }))}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="cmpfoot">
+        {e.personalizationText && (
+          <span className="badge warn">
+            Khách yêu cầu in: <strong>{e.personalizationText}</strong>
+          </span>
+        )}
+        {mode === "match" && <span className="badge warn">Design gợi ý · giống {e.matchScore ?? 0}%</span>}
+        {mode === "check" && <span className="badge warn">Design chờ kiểm tra</span>}
+        <span className="grow" />
+        {done[e.key] ? (
+          <span className="badge good">{done[e.key]}</span>
+        ) : !canAct ? null : asking ? (
+          <>
+            <input
+              autoFocus
+              value={reason}
+              onChange={(x) => setReason(x.target.value)}
+              onKeyDown={(x) => x.key === "Enter" && reason.trim() && act(false, reason.trim())}
+              placeholder="Lý do không đạt, Enter để gửi"
+              style={{ width: 360 }}
+            />
+            <button type="button" className="btn small danger" disabled={!reason.trim() || busy} onClick={() => act(false, reason.trim())}>
+              Trả lại
+            </button>
+          </>
+        ) : mode === "match" ? (
+          <>
+            <button type="button" className="btn" disabled={busy} onClick={() => act(true)}>
+              Đúng design này (Y)
+            </button>
+            <button type="button" className="btn danger" disabled={busy} onClick={() => act(false)}>
+              Không phải (N)
+            </button>
+          </>
+        ) : mode === "check" ? (
+          <>
+            <button type="button" className="btn" disabled={busy} onClick={() => act(true)}>
+              Đạt (Y)
+            </button>
+            <button type="button" className="btn danger" disabled={busy} onClick={() => act(false)}>
+              Không đạt (N)
+            </button>
+          </>
+        ) : mode === "linked" ? (
+          <button type="button" className="btn danger" disabled={busy} onClick={() => act(false)}>
+            Bỏ ghép (N)
+          </button>
+        ) : (
+          <Link className="btn" href={`/orders/${e.orderId}`}>
+            Tải / gắn design
+          </Link>
+        )}
+        {busy && <span className="muted">Đang lưu…</span>}
+        {err && <span className="badge bad">{err}</span>}
+        <span className="muted small">Bấm ảnh để phóng to · ← → chuyển sản phẩm</span>
+      </div>
+    </div>
+  );
+}

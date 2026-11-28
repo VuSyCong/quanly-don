@@ -1,0 +1,118 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+
+export type NavItem = { href: string; match: string; label: string; icon: keyof typeof ICONS; count?: number; groupStart?: boolean };
+
+const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+const ICONS = {
+  truck: (
+    <>
+      <path {...P} d="M3 6h11v9H3zM14 9h4l3 3v3h-7" />
+      <circle {...P} cx="7" cy="17" r="1.8" />
+      <circle {...P} cx="17" cy="17" r="1.8" />
+    </>
+  ),
+  image: (
+    <>
+      <rect {...P} x="3" y="4" width="18" height="16" rx="2" />
+      <circle {...P} cx="9" cy="10" r="1.8" />
+      <path {...P} d="M21 16l-5-5-8 8" />
+    </>
+  ),
+  bolt: <path {...P} d="M13 3L5 13h6l-1 8 8-10h-6z" />,
+  users: (
+    <>
+      <circle {...P} cx="9" cy="8" r="3.2" />
+      <path {...P} d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 5.3a3 3 0 0 1 0 5.6M18 14.8c1.8.7 3 2.5 3 5.2" />
+    </>
+  ),
+  store: (
+    <>
+      <path {...P} d="M4 9l1.5-5h13L20 9M4 9h16v1.5a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0 2.7 2.7 0 0 1-5.3 0zM5 12v8h14v-8" />
+      <path {...P} d="M10 20v-4h4v4" />
+    </>
+  ),
+  shirt: <path {...P} d="M8 3l-5 3 2 4 2-1v12h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0z" />,
+  plug: <path {...P} d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
+  logout: <path {...P} d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l4-4-4-4M14 12H4" />,
+  pin: <path {...P} d="M15 5l-7 7 7 7" />,
+  unpin: <path {...P} d="M9 5l7 7-7 7" />,
+};
+
+export function Icon({ name }: { name: keyof typeof ICONS }) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      {ICONS[name]}
+    </svg>
+  );
+}
+
+/** Menu trái: bình thường chỉ hiện icon, rê chuột thì mở đủ; nút « » để ghim mở luôn (nhớ trên trình duyệt). */
+export function Sidebar({
+  items,
+  who,
+  admin,
+  logoutAction,
+}: {
+  items: NavItem[];
+  who: string;
+  admin: boolean;
+  logoutAction: () => Promise<void>;
+}) {
+  const path = usePathname();
+  const [pinned, setPinned] = useState(false);
+  useEffect(() => {
+    try {
+      setPinned(localStorage.getItem("qld-nav-pinned") === "1");
+    } catch {}
+  }, []);
+  useEffect(() => {
+    document.documentElement.classList.toggle("nav-pinned", pinned);
+  }, [pinned]);
+  const toggle = () => {
+    const v = !pinned;
+    setPinned(v);
+    try {
+      localStorage.setItem("qld-nav-pinned", v ? "1" : "0");
+    } catch {}
+  };
+
+  return (
+    <nav className={`nav ${admin ? "admin" : ""} ${pinned ? "pinned" : ""}`} aria-label="Menu chính">
+      <div className="navtop">
+        <span className="brand">
+          <span className="logo">Q</span>
+          <span className="lbl">Quản lý đơn eBay</span>
+        </span>
+        <button type="button" className="pinbtn" onClick={toggle} title={pinned ? "Bỏ ghim (menu tự thu gọn)" : "Ghim menu mở"}>
+          <Icon name={pinned ? "pin" : "unpin"} />
+        </button>
+      </div>
+      <span className="who lbl">{who}</span>
+      {items.map((it) => (
+        <div key={it.href}>
+          {it.groupStart && <span className="sep" />}
+          <Link href={it.href} className={path.startsWith(it.match) ? "on" : ""} title={it.label}>
+            <span className="ico">
+              <Icon name={it.icon} />
+              {!!it.count && <span className="dot">{it.count}</span>}
+            </span>
+            <span className="lbl">{it.label}</span>
+            {!!it.count && <span className="navcount lbl">{it.count}</span>}
+          </Link>
+        </div>
+      ))}
+      <form action={logoutAction} className="navout">
+        <button type="submit" title="Đăng xuất">
+          <span className="ico">
+            <Icon name="logout" />
+          </span>
+          <span className="lbl">Đăng xuất</span>
+        </button>
+      </form>
+    </nav>
+  );
+}
