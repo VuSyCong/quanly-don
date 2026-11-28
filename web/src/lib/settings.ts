@@ -1,0 +1,64 @@
+// Cài đặt lưu trong DB. Token nhà cung cấp được mã hoá bằng khoá suy ra từ SESSION_SECRET.
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { db, schema } from "./db";
+
+const { settings } = schema;
+
+export async function getSetting<T>(key: string): Promise<T | null> {
+  const row = await db.query.settings.findFirst({ where: eq(settings.key, key) });
+  return (row?.value as T) ?? null;
+}
+
+export async function setSetting(key: string, value: unknown) {
+  await db
+    .insert(settings)
+    .values({ key, value })
+    .onConflictDoUpdate({ target: settings.key, set: { value } });
+}
+
+function key() {
+  return createHash("sha256").update(`${process.env.SESSION_SECRET ?? ""}:qld-secrets`).digest();
+}
+
+export function encrypt(plain: string) {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", key(), iv);
+  const enc = Buffer.concat([c.update(plain, "utf8"), c.final()]);
+  return [iv, c.getAuthTag(), enc].map((b) => b.toString("base64")).join(".");
+}
+
+export function decrypt(blob: string): string | null {
+  try {
+    const [iv, tag, enc] = blob.split(".").map((s) => Buffer.from(s, "base64"));
+    const d = createDecipheriv("aes-256-gcm", key(), iv);
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(enc), d.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
+export type PrintifySettings = {
+  token?: string; // đã mã hoá
+  tokenLast4?: string;
+  shopId?: number;
+  shopTitle?: string;
+  syncTimes?: string[]; // "HH:MM" giờ Việt Nam
+  lastSyncAt?: string;
+  lastSyncResult?: string;
+};
+
+export async function getPrintifySettings() {
+  return (await getSetting<PrintifySettings>("printify")) ?? {};
+}
+
+export async function savePrintifySettings(patch: Partial<PrintifySettings>) {
+  const cur = await getPrintifySettings();
+  await setSetting("printify", { ...cur, ...patch });
+}
+
+export async function printifyToken() {
+  const s = await getPrintifySettings();
+  return s.token ? decrypt(s.token) : null;
+}

@@ -7,8 +7,12 @@ import { STATUS_LABEL, money } from "@/lib/format";
 import { MATCH_LABEL, canEditDesigns } from "@/lib/designs";
 import { POSITIONS, fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
-import { confirmMatch, rejectMatch, setDesigning, unlinkDesign } from "./actions";
-import { LinkDesignForm } from "./forms";
+import { confirmMatch, rejectMatch, setDesigning, syncOne, unlinkDesign } from "./actions";
+import { ItemOptionsForm, LinkDesignForm, SubmitOrderButton } from "./forms";
+import { desc } from "drizzle-orm";
+import { catalogForExtension, resolveVariant } from "@/lib/products";
+import { CAN_SUBMIT, PRINTIFY_STATUS_LABEL } from "@/lib/fulfill";
+import { timeAgo } from "@/lib/format";
 
 export default async function OrderDetail({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
@@ -17,13 +21,21 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     where: eq(schema.orders.id, id),
     with: {
       account: { with: { seller: { columns: { name: true } } } },
-      items: { with: { design: { with: { files: true } } } },
+      items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true } } } },
+      fulfillments: { orderBy: [desc(schema.fulfillments.createdAt)] },
     },
   });
   const allowed = await allowedAccountIds(user);
   if (!order || (allowed && !allowed.includes(order.accountId))) notFound();
   const st = STATUS_LABEL[order.status];
   const editor = canEditDesigns(user.role);
+  const types = editor ? await catalogForExtension() : [];
+  const variantOk = new Map<string, boolean>();
+  for (const it of order.items) variantOk.set(it.id, !!(await resolveVariant(it.productTypeId, it.color, it.size)));
+  const activeF = order.fulfillments.find((f) => f.active && f.externalId);
+  const lastError = order.fulfillments.find((f) => !f.active && f.error);
+  const cents = (n: number | null) => (n === null || n === undefined ? "—" : `$${(n / 100).toFixed(2)}`);
+  const costTotal = activeF && activeF.costProduction !== null ? (activeF.costProduction ?? 0) + (activeF.costShipping ?? 0) + (activeF.costTax ?? 0) : null;
 
   return (
     <>
@@ -86,6 +98,31 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                       {it.matchType === "POSSIBLE" && it.matchScore ? ` · giống ${it.matchScore}%` : ""}
                     </span>
                   </div>
+
+                  <div className="row" style={{ gap: 6 }}>
+                    <span className="muted">Đi đơn:</span>
+                    <strong>{it.productType?.name ?? "chưa chọn phôi"}</strong>
+                    <span>· {it.color ?? "chưa có màu"} · {it.size ?? "chưa có size"}</span>
+                    {variantOk.get(it.id) ? (
+                      <span className="badge good">Printify có màu/size này</span>
+                    ) : (
+                      <span className="badge bad">Chưa khớp phôi Printify</span>
+                    )}
+                  </div>
+                  {editor && !activeF && (
+                    <details>
+                      <summary>Sửa phôi / màu / size</summary>
+                      <div style={{ marginTop: 8 }}>
+                        <ItemOptionsForm
+                          orderItemId={it.id}
+                          types={types}
+                          productTypeId={it.productTypeId}
+                          color={it.color}
+                          size={it.size}
+                        />
+                      </div>
+                    </details>
+                  )}
 
                   {it.design && (
                     <div className="designrow">
@@ -160,6 +197,70 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
               );
             })}
           </div>
+        </section>
+
+        <section className="card">
+          <h2>Đi đơn Printify</h2>
+          {activeF ? (
+            <dl className="kv">
+              <dt>Đơn Printify</dt>
+              <dd>{activeF.externalId}</dd>
+              <dt>Trạng thái</dt>
+              <dd>{PRINTIFY_STATUS_LABEL[activeF.status ?? ""] ?? activeF.status ?? "—"}</dd>
+              {editor && (
+                <>
+                  <dt>Giá vốn</dt>
+                  <dd>
+                    {costTotal === null ? (
+                      <span className="muted">Printify chưa tính xong</span>
+                    ) : (
+                      <>
+                        <strong>{cents(costTotal)}</strong>{" "}
+                        <span className="muted">
+                          (phôi {cents(activeF.costProduction)} · ship {cents(activeF.costShipping)} · thuế {cents(activeF.costTax)})
+                        </span>
+                      </>
+                    )}
+                  </dd>
+                </>
+              )}
+              <dt>Tracking</dt>
+              <dd>
+                {activeF.trackingNumber ? (
+                  <>
+                    <strong>{activeF.trackingNumber}</strong> {activeF.carrier ? `· ${activeF.carrier}` : ""}{" "}
+                    {activeF.trackingUrl && (
+                      <a href={activeF.trackingUrl} target="_blank" rel="noreferrer">
+                        Xem
+                      </a>
+                    )}
+                  </>
+                ) : (
+                  <span className="muted">Chưa có</span>
+                )}
+              </dd>
+              <dt>Đồng bộ</dt>
+              <dd>
+                {activeF.lastSyncAt ? timeAgo(activeF.lastSyncAt) : "chưa"}
+                {activeF.error && <div className="badge bad">{activeF.error}</div>}
+              </dd>
+            </dl>
+          ) : (
+            <p className="muted">Chưa đi đơn.</p>
+          )}
+          {editor && activeF && (
+            <form action={syncOne} style={{ marginTop: 10 }}>
+              <input type="hidden" name="fulfillmentId" value={activeF.id} />
+              <button className="btn small secondary">Đồng bộ đơn này</button>
+            </form>
+          )}
+          {lastError && !activeF && <div className="notice bad" style={{ marginBottom: 10 }}>Lần đi đơn trước lỗi: {lastError.error}</div>}
+          {editor && !activeF && CAN_SUBMIT.includes(order.status) && (
+            <SubmitOrderButton orderId={order.id} retry={order.status === "FAILED"} />
+          )}
+          {editor && !activeF && !CAN_SUBMIT.includes(order.status) && (
+            <p className="muted">Đơn cần ở trạng thái “Đủ điều kiện” (đã có design) mới đi được.</p>
+          )}
         </section>
 
         <section className="card">

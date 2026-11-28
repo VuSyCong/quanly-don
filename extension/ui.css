@@ -11,3 +11,19 @@
 .qld-badge-need{background:#fee4e2;color:#b42318}
 .qld-badge-ok{background:#dcfae6;color:#067647}
 .qld-track{margin-left:8px;padding:2px 8px;border:1px solid #2554d8;border-radius:6px;background:#eef4ff;color:#2554d8;font:600 12px system-ui,sans-serif;cursor:pointer}
+#qld-modal{position:fixed;inset:0;z-index:100001;background:rgba(16,24,40,.45);display:flex;align-items:flex-start;justify-content:center;padding:60px 16px;overflow:auto;font:14px/1.4 system-ui,sans-serif;color:#101828}
+#qld-modal .qld-box{background:#fff;border-radius:12px;padding:20px;width:100%;max-width:520px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+#qld-modal h3{margin:0 0 4px;font-size:17px}
+#qld-modal .qld-sub{color:#667085;font-size:12.5px;margin:0 0 8px}
+#qld-modal .qld-item{border:1px solid #e4e7ec;border-radius:10px;padding:12px;margin:12px 0;display:flex;flex-direction:column;gap:8px}
+#qld-modal .qld-title{font-weight:600}
+#qld-modal label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:#475467;font-weight:600}
+#qld-modal select,#qld-modal input{height:36px;border:1px solid #d0d5dd;border-radius:8px;padding:0 10px;font:14px system-ui,sans-serif;color:#101828;background:#fff}
+#qld-modal .qld-quick{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#qld-modal .qld-quick button{height:36px;padding:0 14px;border-radius:8px;border:1px solid #d0d5dd;background:#fff;font:600 13px system-ui,sans-serif;cursor:pointer}
+#qld-modal .qld-quick button.on{border-color:#2554d8;background:#eef4ff;color:#2554d8}
+#qld-modal .qld-quick input{flex:1;min-width:140px}
+#qld-modal .qld-warn{color:#b54708;font-size:12.5px;font-weight:500;min-height:0}
+#qld-modal .qld-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+#qld-modal .qld-btn{background:#2554d8;color:#fff;border:0;border-radius:8px;padding:9px 18px;font-weight:600;cursor:pointer;font-size:14px}
+#qld-modal .qld-btn2{background:#fff;border:1px solid #d0d5dd;border-radius:8px;padding:9px 16px;font-weight:600;cursor:pointer;font-size:14px}

@@ -20,6 +20,7 @@ services:
       DATABASE_URL: postgres://qld:${DB_PASSWORD}@db:5432/qld
       SESSION_SECRET: ${SESSION_SECRET}
       UPLOAD_DIR: /data/uploads
+      APP_URL: https://${DOMAIN}
       TZ: Asia/Ho_Chi_Minh
     volumes:
       - uploads:/data/uploads

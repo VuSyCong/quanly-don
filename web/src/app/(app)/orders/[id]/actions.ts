@@ -7,6 +7,9 @@ import { logActivity, requireUser } from "@/lib/auth";
 import { DESIGN_EDITORS, orderItemForUser } from "@/lib/designs";
 import { PRE_PRODUCTION, matchOrder, rematchOpenOrders } from "@/lib/matching";
 import { allowedAccountIds } from "@/lib/auth";
+import { normalizeSize } from "@/lib/sizes";
+import { resolveVariant } from "@/lib/products";
+import { submitToPrintify, syncFulfillment } from "@/lib/fulfill";
 
 const { orderItems, designItems, designs, orders } = schema;
 type State = { error?: string; ok?: string } | undefined;
@@ -110,4 +113,50 @@ export async function setDesigning(formData: FormData) {
   await matchOrder(orderId);
   await logActivity(user.id, on ? "order_designing" : "order_designing_off", orderId);
   revalidatePath(`/orders/${orderId}`);
+}
+
+/** Fulfill sửa phôi / màu / size của sản phẩm trước khi đi đơn. */
+export async function saveItemOptions(_prev: State, formData: FormData): Promise<State> {
+  const { user, item } = await itemFromForm(formData);
+  if (!item) return { error: "Không tìm thấy sản phẩm." };
+  const productTypeId = String(formData.get("productTypeId") ?? "") || null;
+  const color = String(formData.get("color") ?? "").trim() || null;
+  const size = normalizeSize(String(formData.get("size") ?? "")) || null;
+  await db.update(orderItems).set({ productTypeId, color, size }).where(eq(orderItems.id, item.id));
+  if (color || productTypeId) {
+    await db
+      .insert(schema.itemPresets)
+      .values({ itemId: item.itemId, productTypeId, color })
+      .onConflictDoUpdate({ target: schema.itemPresets.itemId, set: { productTypeId, color } });
+  }
+  await logActivity(user.id, "item_options", item.orderId, { itemId: item.itemId, productTypeId, color, size });
+  revalidatePath(`/orders/${item.orderId}`);
+  const v = await resolveVariant(productTypeId, color, size);
+  return v ? { ok: "Đã lưu." } : { error: "Đã lưu, nhưng phôi này không có màu/size đó trên Printify." };
+}
+
+/** Đi đơn một đơn lên Printify. */
+export async function submitOne(_prev: State, formData: FormData): Promise<State> {
+  const user = await requireUser(DESIGN_EDITORS);
+  const orderId = String(formData.get("orderId"));
+  const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId) });
+  const allowed = await allowedAccountIds(user);
+  if (!order || (allowed && !allowed.includes(order.accountId))) return { error: "Không tìm thấy đơn." };
+  const r = await submitToPrintify(orderId, user.id);
+  revalidatePath(`/orders/${orderId}`);
+  return r.ok ? { ok: r.message } : { error: r.message };
+}
+
+/** Đồng bộ riêng đơn này với Printify. */
+export async function syncOne(formData: FormData) {
+  await requireUser(DESIGN_EDITORS);
+  const id = String(formData.get("fulfillmentId"));
+  const f = await db.query.fulfillments.findFirst({ where: eq(schema.fulfillments.id, id) });
+  if (!f) return;
+  try {
+    await syncFulfillment(id);
+  } catch (e) {
+    await db.update(schema.fulfillments).set({ error: (e as Error).message }).where(eq(schema.fulfillments.id, id));
+  }
+  revalidatePath(`/orders/${f.orderId}`);
 }

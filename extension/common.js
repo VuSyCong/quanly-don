@@ -41,7 +41,7 @@ window.QLD = {
     el.textContent = text;
   },
   STATUS: {
-    NEW: "Mới", NO_DESIGN: "Chưa có design", DESIGNING: "Đang làm design", CHECKING: "Chờ check design",
+    NEW: "Chờ xác nhận design", NO_DESIGN: "Chưa có design", DESIGNING: "Đang làm design", CHECKING: "Chờ check design",
     READY: "Đủ điều kiện đi đơn", DRAFTED: "Đã tạo nháp", PRODUCING: "Đang sản xuất", TRACKED: "Có tracking",
     ADDED: "Đã add tracking", DONE: "Hoàn tất", ON_HOLD: "Tạm giữ", FAILED: "Lỗi", CANCELLED: "Đã huỷ",
   },

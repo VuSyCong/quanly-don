@@ -29,9 +29,23 @@ export async function POST(req: Request) {
     orderIds.length === 0
       ? []
       : await db
-          .select({ ebayOrderId: schema.orders.ebayOrderId, status: schema.orders.status })
+          .select({
+            ebayOrderId: schema.orders.ebayOrderId,
+            status: schema.orders.status,
+            tracking: schema.fulfillments.trackingNumber,
+            carrier: schema.fulfillments.carrier,
+          })
           .from(schema.orders)
+          .leftJoin(
+            schema.fulfillments,
+            and(eq(schema.fulfillments.orderId, schema.orders.id), eq(schema.fulfillments.active, true)),
+          )
           .where(and(eq(schema.orders.accountId, account.id), inArray(schema.orders.ebayOrderId, orderIds)));
   await touchAccount(account.id);
-  return json({ known: Object.fromEntries(rows.map((o) => [o.ebayOrderId, { status: o.status }])) });
+  const known: Record<string, { status: string; tracking?: string; carrier?: string }> = {};
+  for (const o of rows) {
+    const k = (known[o.ebayOrderId] ??= { status: o.status });
+    if (o.tracking) Object.assign(k, { tracking: o.tracking, carrier: o.carrier ?? undefined });
+  }
+  return json({ known });
 }

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { matchOrder } from "@/lib/matching";
+import { normalizeSize, sizeFromVariation } from "@/lib/sizes";
 import { accountFromRequest, checkPageAccount, corsHeaders, json } from "@/lib/extkey";
 
 export async function OPTIONS() {
@@ -20,6 +21,9 @@ const itemSchema = z.object({
   variation: str,
   quantity: z.number().int().min(1).max(999).default(1),
   price: num,
+  productTypeId: z.string().max(60).nullish(),
+  color: z.string().trim().max(60).nullish(),
+  size: z.string().trim().max(20).nullish(),
 });
 
 const orderSchema = z.object({
@@ -68,7 +72,8 @@ export async function POST(req: Request) {
   const wrongAcc = await checkPageAccount(account, pageAccount);
   if (wrongAcc) return json({ error: wrongAcc, mismatch: true }, 409);
 
-  const { orders, orderItems, ebayAccounts, activityLogs } = schema;
+  const { orders, orderItems, ebayAccounts, activityLogs, itemPresets, productTypes } = schema;
+  const validTypes = new Set((await db.select({ id: productTypes.id }).from(productTypes)).map((t) => t.id));
   const existing = await db.query.orders.findFirst({ where: eq(orders.ebayOrderId, o.ebayOrderId) });
   if (existing && existing.accountId !== account.id) {
     return json({ error: "Đơn này đã được get từ một acc khác." }, 409);
@@ -93,12 +98,23 @@ export async function POST(req: Request) {
     // Sản phẩm: khớp theo Item ID + transaction ID; cập nhật nếu đã có, thêm nếu chưa
     const current = await tx.select().from(orderItems).where(eq(orderItems.orderId, row.id));
     for (const it of items) {
-      const values = { ...it, price: money(it.price) };
+      const { productTypeId, color, size, ...rest } = it;
+      // Chỉ ghi phôi/màu/size khi tiện ích gửi lên (không xoá giá trị fulfill đã sửa)
+      const values: Record<string, unknown> = { ...rest, price: money(it.price) };
+      if (productTypeId !== undefined) values.productTypeId = validTypes.has(productTypeId ?? "") ? productTypeId : null;
+      if (color !== undefined) values.color = color || null;
+      const sz = size || sizeFromVariation(it.variation);
+      if (sz) values.size = normalizeSize(sz);
       const match = current.find(
         (c) => c.itemId === it.itemId && (c.transactionId ?? null) === (it.transactionId ?? null),
       );
       if (match) await tx.update(orderItems).set(values).where(eq(orderItems.id, match.id));
-      else await tx.insert(orderItems).values({ ...values, orderId: row.id });
+      else await tx.insert(orderItems).values({ ...(values as typeof orderItems.$inferInsert), orderId: row.id });
+      // Nhớ lựa chọn theo Item ID cho lần sau
+      if (color || productTypeId) {
+        const preset = { productTypeId: validTypes.has(productTypeId ?? "") ? productTypeId : null, color: color || null };
+        await tx.insert(itemPresets).values({ itemId: it.itemId, ...preset }).onConflictDoUpdate({ target: itemPresets.itemId, set: preset });
+      }
     }
     await tx.update(ebayAccounts).set({ lastSeenAt: new Date() }).where(eq(ebayAccounts.id, account.id));
     await tx.insert(activityLogs).values({

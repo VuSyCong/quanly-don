@@ -23,6 +23,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <span className="sep" />
             <Link href="/admin/users">Người dùng và phân quyền</Link>
             <Link href="/admin/accounts">Seller và acc eBay</Link>
+            <Link href="/admin/product-types">Loại phôi</Link>
+            {user.role === "ADMIN" && <Link href="/admin/printify">Kết nối Printify</Link>}
           </>
         )}
         <form action={logout}>

@@ -1,0 +1,100 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { logActivity, requireUser } from "@/lib/auth";
+import { blueprints, providers } from "@/lib/printify";
+import { syncVariants } from "@/lib/products";
+
+const { productTypes } = schema;
+const ADMINS = ["ADMIN", "SUBADMIN"] as const;
+
+export async function searchBlueprints(q: string) {
+  await requireUser([...ADMINS]);
+  try {
+    const list = await blueprints();
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = list
+      .filter((b) => {
+        const t = `${b.id} ${b.title} ${b.brand} ${b.model}`.toLowerCase();
+        return words.every((w) => t.includes(w));
+      })
+      .slice(0, 25)
+      .map((b) => ({ id: b.id, title: `${b.title} — ${b.brand} ${b.model}` }));
+    return { hits };
+  } catch (e) {
+    return { error: (e as Error).message, hits: [] };
+  }
+}
+
+export async function listProviders(blueprintId: number) {
+  await requireUser([...ADMINS]);
+  try {
+    return { providers: (await providers(blueprintId)).map((p) => ({ id: p.id, title: p.title })) };
+  } catch (e) {
+    return { error: (e as Error).message, providers: [] };
+  }
+}
+
+export async function createProductType(input: {
+  name: string;
+  blueprintId: number;
+  blueprintTitle: string;
+  providerId: number;
+  providerTitle: string;
+}) {
+  const user = await requireUser([...ADMINS]);
+  if (!input.name.trim() || !input.blueprintId || !input.providerId) return { error: "Thiếu thông tin." };
+  const any = await db.query.productTypes.findFirst();
+  const [pt] = await db
+    .insert(productTypes)
+    .values({ ...input, name: input.name.trim(), isDefault: !any, placement: { mode: "top", scale: 100, offsetY: 0 } })
+    .returning();
+  try {
+    const n = await syncVariants(pt.id);
+    await logActivity(user.id, "product_type_create", pt.id, input);
+    revalidatePath("/admin/product-types");
+    return { ok: `Đã thêm ${pt.name} với ${n} biến thể màu/size.` };
+  } catch (e) {
+    revalidatePath("/admin/product-types");
+    return { error: `Đã thêm nhưng chưa tải được màu/size: ${(e as Error).message}` };
+  }
+}
+
+export async function resyncVariants(formData: FormData) {
+  await requireUser([...ADMINS]);
+  await syncVariants(String(formData.get("id")));
+  revalidatePath("/admin/product-types");
+}
+
+export async function setDefault(formData: FormData) {
+  await requireUser([...ADMINS]);
+  const id = String(formData.get("id"));
+  await db.update(productTypes).set({ isDefault: false });
+  await db.update(productTypes).set({ isDefault: true, active: true }).where(eq(productTypes.id, id));
+  revalidatePath("/admin/product-types");
+}
+
+export async function toggleActive(formData: FormData) {
+  await requireUser([...ADMINS]);
+  const id = String(formData.get("id"));
+  const pt = await db.query.productTypes.findFirst({ where: eq(productTypes.id, id) });
+  if (pt) await db.update(productTypes).set({ active: !pt.active }).where(eq(productTypes.id, id));
+  revalidatePath("/admin/product-types");
+}
+
+export async function savePlacement(formData: FormData) {
+  await requireUser([...ADMINS]);
+  const id = String(formData.get("id"));
+  const mode = formData.get("mode") === "center" ? "center" : "top";
+  const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+  const scale = clamp(Number(formData.get("scale")) || 100, 10, 150);
+  const offsetY = clamp(Number(formData.get("offsetY")) || 0, -50, 50);
+  const name = String(formData.get("name") ?? "").trim();
+  await db
+    .update(productTypes)
+    .set({ placement: { mode, scale, offsetY }, ...(name ? { name } : {}) })
+    .where(eq(productTypes.id, id));
+  revalidatePath("/admin/product-types");
+}

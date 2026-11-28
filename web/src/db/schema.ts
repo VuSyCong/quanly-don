@@ -155,12 +155,94 @@ export const orderItems = pgTable(
     matchScore: integer("match_score"),
     // Các design fulfill đã bấm "Không phải" để không gợi ý lại
     rejectedDesignIds: text("rejected_design_ids").array().notNull().default([]),
+    // Phôi, màu, size để đi đơn (seller chọn lúc Get, fulfill sửa được)
+    productTypeId: text("product_type_id").references(() => productTypes.id, { onDelete: "set null" }),
+    color: text("color"),
+    size: text("size"),
   },
   (t) => [
     index("order_items_order_idx").on(t.orderId),
     index("order_items_item_idx").on(t.itemId),
     index("order_items_match_idx").on(t.matchType),
   ],
+);
+
+// Cài đặt chung dạng key/value (token nhà cung cấp lưu đã mã hoá)
+export const settings = pgTable("settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value"),
+  updatedAt: updatedAt(),
+});
+
+// Loại phôi: một blueprint + nhà in trên Printify
+export const productTypes = pgTable("product_types", {
+  id: id(),
+  name: text("name").notNull(),
+  supplier: text("supplier").notNull().default("PRINTIFY"),
+  blueprintId: integer("blueprint_id").notNull(),
+  blueprintTitle: text("blueprint_title"),
+  providerId: integer("provider_id").notNull(),
+  providerTitle: text("provider_title"),
+  isDefault: boolean("is_default").notNull().default(false),
+  active: boolean("active").notNull().default(true),
+  // Cách đặt design: { mode: "top" | "center", scale: 100, offsetY: 0 }
+  placement: jsonb("placement"),
+  variantsSyncedAt: timestamp("variants_synced_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+// Màu/size thật của từng loại phôi (lấy từ Printify)
+export const productVariants = pgTable(
+  "product_variants",
+  {
+    productTypeId: text("product_type_id")
+      .notNull()
+      .references(() => productTypes.id, { onDelete: "cascade" }),
+    variantId: integer("variant_id").notNull(),
+    color: text("color").notNull(),
+    size: text("size").notNull(),
+    // { front: {width, height}, back: {...} }
+    placeholders: jsonb("placeholders"),
+  },
+  (t) => [primaryKey({ columns: [t.productTypeId, t.variantId] })],
+);
+
+// Nhớ phôi + màu theo Item ID eBay để lần sau tự điền
+export const itemPresets = pgTable("item_presets", {
+  itemId: text("item_id").primaryKey(),
+  productTypeId: text("product_type_id").references(() => productTypes.id, { onDelete: "set null" }),
+  color: text("color"),
+  updatedAt: updatedAt(),
+});
+
+// Đơn đã đẩy sang nhà cung cấp
+export const fulfillments = pgTable(
+  "fulfillments",
+  {
+    id: id(),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    supplier: text("supplier").notNull().default("PRINTIFY"),
+    externalId: text("external_id"),
+    status: text("status"),
+    // Giá vốn (cent USD)
+    costProduction: integer("cost_production"),
+    costShipping: integer("cost_shipping"),
+    costTax: integer("cost_tax"),
+    trackingNumber: text("tracking_number"),
+    carrier: text("carrier"),
+    trackingUrl: text("tracking_url"),
+    error: text("error"),
+    active: boolean("active").notNull().default(true),
+    createdBy: text("created_by").references(() => users.id),
+    lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+    raw: jsonb("raw"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("fulfillments_order_idx").on(t.orderId), index("fulfillments_active_idx").on(t.active)],
 );
 
 // Thư viện design
@@ -251,11 +333,25 @@ export const ebayAccountsRelations = relations(ebayAccounts, ({ one, many }) => 
 export const ordersRelations = relations(orders, ({ one, many }) => ({
   account: one(ebayAccounts, { fields: [orders.accountId], references: [ebayAccounts.id] }),
   items: many(orderItems),
+  fulfillments: many(fulfillments),
+}));
+
+export const fulfillmentsRelations = relations(fulfillments, ({ one }) => ({
+  order: one(orders, { fields: [fulfillments.orderId], references: [orders.id] }),
+}));
+
+export const productTypesRelations = relations(productTypes, ({ many }) => ({
+  variants: many(productVariants),
+}));
+
+export const productVariantsRelations = relations(productVariants, ({ one }) => ({
+  productType: one(productTypes, { fields: [productVariants.productTypeId], references: [productTypes.id] }),
 }));
 
 export const orderItemsRelations = relations(orderItems, ({ one }) => ({
   order: one(orders, { fields: [orderItems.orderId], references: [orders.id] }),
   design: one(designs, { fields: [orderItems.designId], references: [designs.id] }),
+  productType: one(productTypes, { fields: [orderItems.productTypeId], references: [productTypes.id] }),
 }));
 
 export const designsRelations = relations(designs, ({ one, many }) => ({

@@ -57,10 +57,171 @@
     } else setState("Chưa get", "warn");
   }
 
+  const SIZE_NORMAL = { XSMALL: "XS", SMALL: "S", MEDIUM: "M", LARGE: "L", XLARGE: "XL", XXL: "2XL", XXXL: "3XL", XXXXL: "4XL", XXXXXL: "5XL" };
+  function sizeOf(variation) {
+    const m = (variation || "").match(/size[s]?\s*[:=]\s*([^,;]+)/i);
+    if (!m) return "";
+    const k = m[1].trim().toUpperCase().replace(/\s+/g, "");
+    return SIZE_NORMAL[k] || k;
+  }
+
+  /** Hộp chọn phôi + màu + size cho từng sản phẩm. Trả về mảng lựa chọn, hoặc null nếu huỷ. */
+  function pickOptions(order, prep) {
+    return new Promise((resolve) => {
+      const types = prep.productTypes || [];
+      const overlay = document.createElement("div");
+      overlay.id = "qld-modal";
+      const box = document.createElement("div");
+      box.className = "qld-box";
+      box.innerHTML = '<h3>Get đơn ' + order.ebayOrderId + '</h3><p class="qld-sub">Chọn phôi và màu áo cho từng sản phẩm.</p>';
+      overlay.appendChild(box);
+      const rows = [];
+
+      order.items.forEach((it, idx) => {
+        const prev = (prep.existing && prep.existing[it.itemId]) || (prep.presets && prep.presets[it.itemId]) || {};
+        const row = document.createElement("div");
+        row.className = "qld-item";
+        const title = document.createElement("div");
+        title.className = "qld-title";
+        title.textContent = (order.items.length > 1 ? idx + 1 + ". " : "") + it.title;
+        const sub = document.createElement("div");
+        sub.className = "qld-sub";
+        sub.textContent = [it.variation, "SL " + it.quantity, "Item " + it.itemId].filter(Boolean).join(" · ");
+        row.append(title, sub);
+
+        let typeSel = null;
+        if (types.length) {
+          typeSel = document.createElement("select");
+          for (const t of types) {
+            const o = document.createElement("option");
+            o.value = t.id;
+            o.textContent = t.name;
+            typeSel.appendChild(o);
+          }
+          typeSel.value = prev.productTypeId && types.some((t) => t.id === prev.productTypeId) ? prev.productTypeId : prep.defaultTypeId || types[0].id;
+          const l = document.createElement("label");
+          l.textContent = "Phôi";
+          l.appendChild(typeSel);
+          row.appendChild(l);
+        }
+
+        const colorWrap = document.createElement("label");
+        colorWrap.textContent = "Màu áo";
+        const quick = document.createElement("div");
+        quick.className = "qld-quick";
+        const input = document.createElement("input");
+        input.placeholder = "Gõ màu khác…";
+        input.value = prev.color || "";
+        const listId = "qld-colors-" + idx;
+        const dl = document.createElement("datalist");
+        dl.id = listId;
+        input.setAttribute("list", listId);
+        const warn = document.createElement("div");
+        warn.className = "qld-warn";
+
+        const currentType = () => types.find((t) => typeSel && t.id === typeSel.value);
+        const refresh = () => {
+          const t = currentType();
+          dl.innerHTML = "";
+          for (const c of (t && t.colors) || []) {
+            const o = document.createElement("option");
+            o.value = c;
+            dl.appendChild(o);
+          }
+          quick.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.c.toLowerCase() === input.value.trim().toLowerCase()));
+          const v = input.value.trim().toLowerCase();
+          const known = t && t.colors.length ? t.colors.some((c) => c.toLowerCase() === v) : true;
+          warn.textContent = v && !known ? "Màu này không có trong phôi đang chọn, fulfill sẽ phải sửa." : "";
+        };
+        const quickColors = ["Black", "White"];
+        if (prev.color && !quickColors.some((c) => c.toLowerCase() === prev.color.toLowerCase())) quickColors.push(prev.color);
+        for (const c of quickColors) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.dataset.c = c;
+          b.textContent = c;
+          b.addEventListener("click", () => {
+            input.value = c;
+            refresh();
+          });
+          quick.appendChild(b);
+        }
+        quick.append(input, dl);
+        colorWrap.append(quick, warn);
+        row.appendChild(colorWrap);
+        input.addEventListener("input", refresh);
+        if (typeSel) typeSel.addEventListener("change", refresh);
+
+        const sizeL = document.createElement("label");
+        sizeL.textContent = "Size";
+        const sizeIn = document.createElement("input");
+        sizeIn.value = (prep.existing && prep.existing[it.itemId] && prep.existing[it.itemId].size) || sizeOf(it.variation);
+        sizeIn.style.width = "90px";
+        sizeL.appendChild(sizeIn);
+        row.appendChild(sizeL);
+        box.appendChild(row);
+        refresh();
+        rows.push({ typeSel, input, sizeIn });
+      });
+
+      const err = document.createElement("div");
+      err.className = "qld-warn";
+      const actions = document.createElement("div");
+      actions.className = "qld-actions";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "qld-btn2";
+      cancel.textContent = "Huỷ";
+      const ok = document.createElement("button");
+      ok.type = "button";
+      ok.className = "qld-btn";
+      ok.textContent = "Gửi đơn";
+      actions.append(cancel, ok);
+      box.append(err, actions);
+      document.body.appendChild(overlay);
+      (rows[0] && rows[0].input).focus();
+
+      const close = (v) => {
+        overlay.remove();
+        resolve(v);
+      };
+      cancel.addEventListener("click", () => close(null));
+      overlay.addEventListener("click", (e) => e.target === overlay && close(null));
+      ok.addEventListener("click", () => {
+        const out = rows.map((r) => ({
+          productTypeId: r.typeSel ? r.typeSel.value : null,
+          color: r.input.value.trim(),
+          size: r.sizeIn.value.trim(),
+        }));
+        if (out.some((o) => !o.color)) {
+          err.textContent = "Chọn màu áo cho tất cả sản phẩm.";
+          return;
+        }
+        close(out);
+      });
+    });
+  }
+
   btn.addEventListener("click", async () => {
     const order = collect();
     if (!order) return Q.toast("Không đọc được dữ liệu đơn. Hãy tải lại trang rồi bấm lại.", "error", 8000);
     if (!order.items.length) return Q.toast("Không tìm thấy sản phẩm trong đơn.", "error", 8000);
+    btn.disabled = true;
+    const prep = await Q.api("/api/ext/prepare", {
+      pageAccount: order.pageAccount,
+      ebayOrderId: order.ebayOrderId,
+      itemIds: order.items.map((i) => i.itemId),
+    });
+    btn.disabled = false;
+    if (!prep || !prep.ok) {
+      Q.toast((prep && prep.data && prep.data.error) || "Không kết nối được web quản lý.", "error", 10000);
+      if (prep && prep.status === 409 && prep.data.mismatch) Q.banner(prep.data.error);
+      return;
+    }
+    const choices = await pickOptions(order, prep.data);
+    if (!choices) return;
+    order.items.forEach((it, i) => Object.assign(it, choices[i]));
+
     btn.disabled = true;
     btn.textContent = "Đang gửi…";
     const r = await Q.api("/api/ext/orders", order);

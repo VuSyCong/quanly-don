@@ -4,6 +4,10 @@ import { db, schema } from "@/lib/db";
 import type { OrderStatus } from "@/db/schema";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
 import { STATUS_LABEL, money, timeAgo } from "@/lib/format";
+import { canEditDesigns } from "@/lib/designs";
+import { CAN_SUBMIT, activeFulfillmentsOf } from "@/lib/fulfill";
+import { BulkBar } from "./BulkBar";
+import { SyncNowButton } from "../admin/printify/forms";
 
 const PAGE_SIZE = 50;
 
@@ -59,11 +63,19 @@ export default async function OrdersPage({
     db.select({ status: orders.status, n: count() }).from(orders).where(scope).groupBy(orders.status),
   ]);
   const countOf = new Map(statusCounts.map((c) => [c.status, c.n]));
+  const editor = canEditDesigns(user.role);
+  const fl = await activeFulfillmentsOf(rows.map((r) => r.id));
+  const trackingOf = new Map(fl.filter((f) => f.trackingNumber).map((f) => [f.orderId, f.trackingNumber!]));
+  const submittable = editor ? rows.filter((r) => CAN_SUBMIT.includes(r.status)) : [];
   const chips: [string, string][] = [
     ["NEW", "Chờ xác nhận design"],
     ["NO_DESIGN", "Chưa có design"],
     ["DESIGNING", "Đang làm design"],
     ["READY", "Đủ điều kiện đi đơn"],
+    ["DRAFTED", "Đã đi đơn"],
+    ["PRODUCING", "Đang sản xuất"],
+    ["TRACKED", "Có tracking"],
+    ["FAILED", "Đi đơn lỗi"],
   ];
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const link = (p: number) => `/orders?${new URLSearchParams({ ...sp, page: String(p) } as Record<string, string>)}`;
@@ -107,10 +119,18 @@ export default async function OrdersPage({
         <button className="btn secondary">Lọc</button>
       </form>
 
+      {editor && (
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <BulkBar count={submittable.length} />
+          <SyncNowButton />
+        </div>
+      )}
+
       <section className="tablewrap">
         <table>
           <thead>
             <tr>
+              {submittable.length > 0 && <th />}
               <th>Sản phẩm</th>
               <th>Đơn · Acc</th>
               <th>Trạng thái</th>
@@ -122,7 +142,7 @@ export default async function OrdersPage({
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={7} className="muted">
                   Chưa có đơn. Đơn sẽ xuất hiện khi seller bấm Get ở trang chi tiết đơn trên eBay.
                 </td>
               </tr>
@@ -132,6 +152,13 @@ export default async function OrdersPage({
               const st = STATUS_LABEL[o.status];
               return (
                 <tr key={o.id}>
+                  {submittable.length > 0 && (
+                    <td>
+                      {CAN_SUBMIT.includes(o.status) && (
+                        <input type="checkbox" name="ids" value={o.id} form="bulk" style={{ height: 16, width: 16 }} aria-label={`Chọn đơn ${o.ebayOrderId}`} />
+                      )}
+                    </td>
+                  )}
                   <td>
                     <div className="row" style={{ flexWrap: "nowrap" }}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -154,6 +181,7 @@ export default async function OrdersPage({
                   </td>
                   <td>
                     <span className={`badge ${st.tone}`}>{st.text}</span>
+                    {trackingOf.get(o.id) && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{trackingOf.get(o.id)}</div>}
                   </td>
                   <td>{o.shipBy ?? "—"}</td>
                   <td>{money(o.earnings, o.currency)}</td>

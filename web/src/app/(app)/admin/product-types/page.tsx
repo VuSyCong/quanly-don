@@ -1,0 +1,103 @@
+import { asc } from "drizzle-orm";
+import { db, schema } from "@/lib/db";
+import { requireUser } from "@/lib/auth";
+import { DEFAULT_PLACEMENT, sortColors, type Placement } from "@/lib/products";
+import { getPrintifySettings } from "@/lib/settings";
+import { timeAgo } from "@/lib/format";
+import { resyncVariants, savePlacement, setDefault, toggleActive } from "./actions";
+import { AddProductType } from "./AddProductType";
+
+export default async function ProductTypesPage() {
+  await requireUser(["ADMIN", "SUBADMIN"]);
+  const s = await getPrintifySettings();
+  const types = await db.query.productTypes.findMany({
+    orderBy: [asc(schema.productTypes.name)],
+    with: { variants: { columns: { color: true, size: true } } },
+  });
+  return (
+    <>
+      <header>
+        <h1>Loại phôi</h1>
+        <p className="muted">
+          Mỗi loại phôi là một mẫu áo + nhà in trên Printify. Màu và size lấy thật từ Printify, seller chọn khi Get đơn. Loại có dấu
+          ★ được chọn sẵn.
+        </p>
+      </header>
+      <div className="lib">
+        <div className="form">
+          {types.length === 0 && <p className="muted">Chưa có loại phôi nào.</p>}
+          {types.map((t) => {
+            const p = { ...DEFAULT_PLACEMENT, ...((t.placement as Placement | null) ?? {}) };
+            const colors = sortColors(t.variants.map((v) => v.color));
+            const sizes = [...new Set(t.variants.map((v) => v.size))];
+            return (
+              <section key={t.id} className="card">
+                <div className="row" style={{ justifyContent: "space-between" }}>
+                  <h2 style={{ margin: 0 }}>
+                    {t.isDefault ? "★ " : ""}
+                    {t.name} {!t.active && <span className="badge">Đang tắt</span>}
+                  </h2>
+                  <div className="row">
+                    {!t.isDefault && (
+                      <form action={setDefault}>
+                        <input type="hidden" name="id" value={t.id} />
+                        <button className="btn small secondary">Đặt mặc định</button>
+                      </form>
+                    )}
+                    <form action={resyncVariants}>
+                      <input type="hidden" name="id" value={t.id} />
+                      <button className="btn small secondary">Tải lại màu/size</button>
+                    </form>
+                    <form action={toggleActive}>
+                      <input type="hidden" name="id" value={t.id} />
+                      <button className="btn small secondary">{t.active ? "Tắt" : "Bật"}</button>
+                    </form>
+                  </div>
+                </div>
+                <p className="muted" style={{ margin: "6px 0 10px" }}>
+                  Blueprint #{t.blueprintId} {t.blueprintTitle} · Nhà in #{t.providerId} {t.providerTitle}
+                  {t.variantsSyncedAt ? ` · cập nhật ${timeAgo(t.variantsSyncedAt)}` : ""}
+                </p>
+                <p style={{ margin: "0 0 6px" }}>
+                  <strong>{colors.length} màu:</strong> <span className="muted">{colors.slice(0, 30).join(", ")}{colors.length > 30 ? "…" : ""}</span>
+                </p>
+                <p style={{ margin: "0 0 12px" }}>
+                  <strong>Size:</strong> <span className="muted">{sizes.join(", ")}</span>
+                </p>
+                <form action={savePlacement} className="row">
+                  <input type="hidden" name="id" value={t.id} />
+                  <label>
+                    Tên
+                    <input name="name" defaultValue={t.name} style={{ width: 160 }} />
+                  </label>
+                  <label>
+                    Đặt design
+                    <select name="mode" defaultValue={p.mode}>
+                      <option value="top">Sát mép trên vùng in</option>
+                      <option value="center">Giữa vùng in</option>
+                    </select>
+                  </label>
+                  <label>
+                    Cỡ (% vùng in)
+                    <input name="scale" type="number" defaultValue={p.scale} min={10} max={150} style={{ width: 90 }} />
+                  </label>
+                  <label>
+                    Dịch xuống (%)
+                    <input name="offsetY" type="number" defaultValue={p.offsetY} min={-50} max={50} style={{ width: 90 }} />
+                  </label>
+                  <button className="btn small secondary" style={{ alignSelf: "flex-end" }}>
+                    Lưu
+                  </button>
+                </form>
+              </section>
+            );
+          })}
+        </div>
+        <section className="card" style={{ alignSelf: "start" }}>
+          <h2>Thêm loại phôi</h2>
+          {s.token ? <AddProductType /> : <p className="muted">Kết nối Printify trước (Admin → Kết nối Printify).</p>}
+        </section>
+      </div>
+    </>
+  );
+}

@@ -51,7 +51,8 @@
           e.stopPropagation();
           try {
             await navigator.clipboard.writeText(k.tracking);
-            Q.toast("Đã copy tracking " + k.tracking, "ok", 3000);
+            Q.toast("Đã copy tracking " + k.tracking + " — dán vào ô Tracking number", "ok", 5000);
+            Q.api("/api/ext/tracking-added", { pageAccount: Q.pageAccount(), ebayOrderId: id });
           } catch (_) {
             Q.toast("Không copy được, hãy copy tay: " + k.tracking, "warn", 8000);
           }
