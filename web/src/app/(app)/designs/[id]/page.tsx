@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { originalUrl } from "@/lib/filecache";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -122,7 +123,7 @@ export default async function DesignDetail({ params }: { params: Promise<{ id: s
                 <DesignZoom
                   className="dprev big"
                   preview={fileUrl(f.previewPath)}
-                  full={fileUrl(f.storagePath)}
+                  full={originalUrl(f)}
                   title={`#${d.code} ${d.title} — ${POSITIONS[f.position] ?? f.position}`}
                   shirtColor={mainColor}
                   shirtHex={colorHex(mainColor)}
@@ -138,6 +139,14 @@ export default async function DesignDetail({ params }: { params: Promise<{ id: s
                   {f.fileName} · {f.width && f.height ? `${f.width}×${f.height}px · ` : ""}
                   {mb(f.sizeBytes)}
                 </div>
+                {f.sourceUrl && (
+                  <div className="muted">
+                    <a href={f.sourceUrl} target="_blank" rel="noreferrer">
+                      Link gốc
+                    </a>
+                    {f.storagePath ? " · đã có bản trên server" : " · file gốc tải từ link khi cần"}
+                  </div>
+                )}
                 {c &&
                   (c.warnings.length ? (
                     <ul className="checks">
@@ -151,7 +160,7 @@ export default async function DesignDetail({ params }: { params: Promise<{ id: s
                     </ul>
                   ))}
                 <div className="row" style={{ marginTop: 8 }}>
-                  <a className="btn small secondary" href={`${fileUrl(f.storagePath)}?download=${encodeURIComponent(f.fileName)}`}>
+                  <a className="btn small secondary" href={`${originalUrl(f)}?download=${encodeURIComponent(f.fileName)}`}>
                     Tải file gốc
                   </a>
                   {canChangeFiles && (

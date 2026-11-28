@@ -57,6 +57,13 @@
       "when": 1795855606802,
       "tag": "0007_mango",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795864031406,
+      "tag": "0008_design_import",
+      "breakpoints": true
     }
   ]
 }

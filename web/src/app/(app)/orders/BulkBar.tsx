@@ -44,7 +44,7 @@ export function BulkBar({ types, tab }: { types: Types; tab: string }) {
       </select>
       <input name="color" list="bulk-colors" placeholder="Màu: giữ nguyên" style={{ height: 32, width: 140 }} />
       <datalist id="bulk-colors">
-        {[...new Set(colors)].map((c) => (
+        {[...new Map(colors.map((c) => [c.toLowerCase(), c])).values()].map((c) => (
           <option key={c} value={c} />
         ))}
       </datalist>

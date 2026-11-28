@@ -1,4 +1,5 @@
 // Đi đơn sang Printify và đồng bộ trạng thái / giá vốn / tracking.
+import { ensureLocal } from "./filecache";
 import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { db, schema } from "./db";
 import type { OrderStatus } from "@/db/schema";
@@ -79,6 +80,12 @@ export async function buildPrintifyOrder(order: FullOrder) {
         problems.push(`${name}: phôi không in được vị trí "${pos}".`);
         continue;
       }
+      try {
+        await ensureLocal(f);
+      } catch (e) {
+        problems.push(`${name}: không tải được file design từ link (${(e as Error).message}).`);
+        continue;
+      }
       print_areas[pos] = [{ src: publicFileUrl(f.storagePath), ...placementFor(f, area, placement) }];
     }
     if (!Object.keys(print_areas).length) {
@@ -148,6 +155,12 @@ export async function buildMangoOrder(order: FullOrder) {
       if (!key) continue;
       if (areas.length && !areas.includes(key)) {
         problems.push(`${name}: phôi không in được vị trí "${key}".`);
+        continue;
+      }
+      try {
+        await ensureLocal(f);
+      } catch (e) {
+        problems.push(`${name}: không tải được file design từ link (${(e as Error).message}).`);
         continue;
       }
       print_files.push({ key, url: publicFileUrl(f.storagePath) });

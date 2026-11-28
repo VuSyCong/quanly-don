@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { originalUrl } from "@/lib/filecache";
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import type { OrderStatus } from "@/db/schema";
@@ -193,7 +194,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         designId: it.design?.id ?? null,
         designTitle: it.design ? `#${it.design.code} ${it.design.title}` : null,
         designPreview: df?.previewPath ? fileUrl(df.previewPath) : null,
-        designFull: df ? fileUrl(df.storagePath) : null,
+        designFull: df ? originalUrl(df) : null,
         designStatus: it.design?.status ?? null,
         matchType: it.matchType,
         matchScore: it.matchScore,

@@ -13,7 +13,7 @@ const PAGE_SIZE = 48;
 export default async function DesignsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; tab?: string; scope?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; tab?: string; scope?: string; page?: string; new?: string }>;
 }) {
   const user = await requireUser(DESIGN_UPLOADERS);
   const sp = await searchParams;
@@ -61,7 +61,8 @@ export default async function DesignsPage({
     db.select({ total: count() }).from(designs).where(where),
   ]);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const link = (p: number) => `/designs?${new URLSearchParams({ ...sp, page: String(p) } as Record<string, string>)}`;
+  const { new: _newId, ...spKeep } = sp;
+  const link = (p: number) => `/designs?${new URLSearchParams({ ...spKeep, page: String(p) } as Record<string, string>)}`;
 
   return (
     <>
@@ -79,6 +80,13 @@ export default async function DesignsPage({
           </Link>
         ))}
       </nav>
+      {canEditDesigns(user.role) && (
+        <div className="row" style={{ justifyContent: "flex-end", marginTop: -8 }}>
+          <Link className="btn small secondary" href="/designs/import">
+            Nhập từ Excel
+          </Link>
+        </div>
+      )}
       {tab === "CHECKING" && canEditDesigns(user.role) && (tabCount.get("CHECKING") ?? 0) > 0 && (
         <div className="row">
           <Link className="btn" href="/review?mode=design">
@@ -106,7 +114,7 @@ export default async function DesignsPage({
             const f = d.files.find((x) => x.position === "FRONT") ?? d.files[0];
             const st = DESIGN_STATUS_LABEL[d.status];
             return (
-              <Link key={d.id} href={`/designs/${d.id}`} className="dcard">
+              <Link key={d.id} href={`/designs/${d.id}`} className={`dcard${d.id === sp.new ? " justnew" : ""}`}>
                 <div className="dprev">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {f?.previewPath ? <img src={fileUrl(f.previewPath)} alt="" loading="lazy" /> : <span className="muted">Không có ảnh</span>}
@@ -136,7 +144,7 @@ export default async function DesignsPage({
               Design bạn tải lên sẽ nằm ở tab “Chờ kiểm tra” cho tới khi fulfill duyệt.
             </p>
           )}
-          <DesignUpload mode="new" openAfter />
+          <DesignUpload mode="new" stayLibrary />
         </section>
         {(user.role === "ADMIN" || user.role === "SUBADMIN") && (
           <section className="card">

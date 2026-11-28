@@ -8,7 +8,7 @@ import { DESIGN_EDITORS, orderItemForUser } from "@/lib/designs";
 import { PRE_PRODUCTION, matchOrder, rematchOpenOrders } from "@/lib/matching";
 import { allowedAccountIds } from "@/lib/auth";
 import { normalizeSize } from "@/lib/sizes";
-import { resolveVariant } from "@/lib/products";
+import { canonicalColor, resolveVariant } from "@/lib/products";
 import { submitToPrintify, syncFulfillment } from "@/lib/fulfill";
 import { cancelPrintify, holdOrder, releaseHold } from "@/lib/hold";
 import { sendToPink } from "@/lib/designreq";
@@ -122,7 +122,7 @@ export async function saveItemOptions(_prev: State, formData: FormData): Promise
   const { user, item } = await itemFromForm(formData);
   if (!item) return { error: "Không tìm thấy sản phẩm." };
   const productTypeId = String(formData.get("productTypeId") ?? "") || null;
-  const color = String(formData.get("color") ?? "").trim() || null;
+  const color = await canonicalColor(productTypeId, String(formData.get("color") ?? "").trim() || null);
   const size = normalizeSize(String(formData.get("size") ?? "")) || null;
   await db.update(orderItems).set({ productTypeId, color, size }).where(eq(orderItems.id, item.id));
   if (color || productTypeId) {

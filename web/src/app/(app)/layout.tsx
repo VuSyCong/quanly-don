@@ -32,10 +32,20 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     }
   }
 
+  // Cảnh báo ổ đĩa gần đầy cho admin
+  const disk = admin ? await (await import("@/lib/filecache")).diskUsage() : null;
+
   return (
     <div className="shell">
       <Sidebar items={items} who={`${ROLE_LABEL[user.role]} · ${user.name}`} admin={admin} logoutAction={logout} />
-      <main className="main">{children}</main>
+      <main className="main">
+        {disk && disk.pct >= 80 && (
+          <div className="notice bad">
+            Ổ đĩa server đã dùng {disk.pct}%. Cần nâng gói Lightsail hoặc dọn bớt file, đầy ổ web sẽ ngừng chạy.
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 }

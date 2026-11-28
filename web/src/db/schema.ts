@@ -333,6 +333,9 @@ export const designFiles = pgTable(
     height: integer("height"),
     // Kết quả tự kiểm tra: { transparent, margins: {top,right,bottom,left} (%), warnings: [] }
     checks: jsonb("checks"),
+    // Design nhập từ link (Drive…): file gốc chỉ tải về khi cần (đi đơn, phóng to), storagePath rỗng = chưa có trên server
+    sourceUrl: text("source_url"),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index("design_files_design_idx").on(t.designId)],
@@ -427,3 +430,47 @@ export const designItemsRelations = relations(designItems, ({ one }) => ({
   design: one(designs, { fields: [designItems.designId], references: [designs.id] }),
 }));
 
+
+// Nhập design hàng loạt từ file Excel/CSV
+export const importJobs = pgTable("import_jobs", {
+  id: id(),
+  createdBy: text("created_by").references(() => users.id),
+  fileName: text("file_name").notNull(),
+  // PREVIEW (chờ xác nhận) · RUNNING · DONE · CANCELLED
+  status: text("status").notNull().default("PREVIEW"),
+  // Tên trùng design có sẵn: skip (bỏ qua) · add (vẫn thêm)
+  dupMode: text("dup_mode").notNull().default("skip"),
+  totalRows: integer("total_rows").notNull().default(0),
+  total: integer("total").notNull().default(0),
+  dupCount: integer("dup_count").notNull().default(0),
+  processed: integer("processed").notNull().default(0),
+  okCount: integer("ok_count").notNull().default(0),
+  failCount: integer("fail_count").notNull().default(0),
+  skipCount: integer("skip_count").notNull().default(0),
+  // Lỗi đọc file: [{ row, title, error }]
+  parseErrors: jsonb("parse_errors").$type<{ row: number; title: string; error: string }[]>().notNull().default([]),
+  createdAt: createdAt(),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
+
+export const importRows = pgTable(
+  "import_rows",
+  {
+    jobId: text("job_id")
+      .notNull()
+      .references(() => importJobs.id, { onDelete: "cascade" }),
+    idx: integer("idx").notNull(),
+    title: text("title").notNull(),
+    files: jsonb("files").$type<{ url: string; position: string }[]>().notNull(),
+    itemIds: jsonb("item_ids").$type<string[]>().notNull().default([]),
+    rowNums: jsonb("row_nums").$type<number[]>().notNull().default([]),
+    dup: boolean("dup").notNull().default(false),
+    // PENDING · OK · SKIPPED · FAILED
+    status: text("status").notNull().default("PENDING"),
+    error: text("error"),
+    warning: text("warning"),
+    designId: text("design_id"),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.idx] }), index("import_rows_status_idx").on(t.jobId, t.status)],
+)

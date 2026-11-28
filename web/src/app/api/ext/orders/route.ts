@@ -5,6 +5,7 @@ import { matchOrder } from "@/lib/matching";
 import { ensureItemHashes } from "@/lib/imagehash";
 import { normalizeSize, sizeFromVariation } from "@/lib/sizes";
 import { parseShipBy, shipRef } from "@/lib/shipby";
+import { canonicalColor } from "@/lib/products";
 import { accountFromRequest, checkPageAccount, corsHeaders, json } from "@/lib/extkey";
 
 export async function OPTIONS() {
@@ -105,7 +106,7 @@ export async function POST(req: Request) {
       // Chỉ ghi phôi/màu/size khi tiện ích gửi lên (không xoá giá trị fulfill đã sửa)
       const values: Record<string, unknown> = { ...rest, price: money(it.price) };
       if (productTypeId !== undefined) values.productTypeId = validTypes.has(productTypeId ?? "") ? productTypeId : null;
-      if (color !== undefined) values.color = color || null;
+      if (color !== undefined) values.color = color ? await canonicalColor(validTypes.has(productTypeId ?? "") ? productTypeId! : null, color) : null;
       const sz = size || sizeFromVariation(it.variation);
       if (sz) values.size = normalizeSize(sz);
       const match = current.find(

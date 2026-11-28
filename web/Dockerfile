@@ -15,5 +15,6 @@ COPY --from=build /app/.next ./.next
 COPY --from=build /app/drizzle ./drizzle
 COPY --from=build /app/scripts-migrate.mjs ./
 COPY --from=build /app/next.config.mjs ./
+COPY --from=build /app/public ./public
 EXPOSE 3000
 CMD ["npm", "start"]

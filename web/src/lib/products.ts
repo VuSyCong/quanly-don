@@ -55,11 +55,29 @@ async function syncMangoVariants(productTypeId: string, productId: string, lineI
   return rows.length;
 }
 
+/** Viết hoa chữ đầu mỗi từ: "ANTIQUE IRISH GREEN" → "Antique Irish Green". */
+export function displayColor(c: string) {
+  return c
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase()
+    .replace(/(^|[\s\-/(])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase());
+}
+
+/** Đổi màu người dùng gõ sang đúng tên màu của phôi (không phân biệt hoa thường, khoảng trắng). Không có thì giữ nguyên. */
+export async function canonicalColor(productTypeId: string | null, color: string | null) {
+  if (!color) return color;
+  if (!productTypeId) return color.trim();
+  const norm = (x: string) => x.trim().replace(/\s+/g, " ").toLowerCase();
+  const rows = await db.selectDistinct({ color: productVariants.color }).from(productVariants).where(eq(productVariants.productTypeId, productTypeId));
+  return rows.find((r) => norm(r.color) === norm(color))?.color ?? color.trim();
+}
+
 const FIRST = ["Black", "White"];
 
-/** Danh sách màu của loại phôi, Black/White lên đầu. */
+/** Danh sách màu của loại phôi (gộp trùng hoa/thường, viết hoa chữ đầu), Black/White lên đầu. */
 export function sortColors(colors: string[]) {
-  const uniq = [...new Set(colors)];
+  const uniq = [...new Set(colors.map(displayColor))];
   return [
     ...FIRST.filter((c) => uniq.includes(c)),
     ...uniq.filter((c) => !FIRST.includes(c)).sort((a, b) => a.localeCompare(b)),

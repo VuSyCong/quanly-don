@@ -12,6 +12,8 @@ type Props = {
   personalized?: boolean;
   /** Sau khi tạo xong thì mở trang design */
   openAfter?: boolean;
+  /** Ở lại thư viện: design mới hiện đầu danh sách (được tô sáng), form trống để nhập tiếp */
+  stayLibrary?: boolean;
 };
 
 const POS = [
@@ -22,7 +24,7 @@ const POS = [
   ["OTHER", "Khác"],
 ] as const;
 
-export function DesignUpload({ mode, designId, orderItemId, defaultTitle, personalized, openAfter }: Props) {
+export function DesignUpload({ mode, designId, orderItemId, defaultTitle, personalized, openAfter, stayLibrary }: Props) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [slots, setSlots] = useState<string[]>(mode === "new" ? ["FRONT", "BACK"] : ["FRONT"]);
@@ -72,7 +74,12 @@ export function DesignUpload({ mode, designId, orderItemId, defaultTitle, person
           ok: mode === "new" ? `Đã lưu design #${data.code}${data.checking ? ", đang chờ kiểm tra" : ""}.` : "Đã thêm file.",
         });
         formRef.current?.reset();
-        if (openAfter && data.id) router.push(`/designs/${data.id}`);
+        if (mode === "new") {
+          setSlots(["FRONT", "BACK"]);
+          setKinds(["file", "file"]);
+        }
+        if (stayLibrary && data.id) router.replace(`/designs?tab=${data.checking ? "CHECKING" : "ACTIVE"}&new=${data.id}`, { scroll: false });
+        else if (openAfter && data.id) router.push(`/designs/${data.id}`);
         else router.refresh();
       } else setMsg({ error: data.error ?? `Tải lên thất bại (mã ${xhr.status}).` });
     };

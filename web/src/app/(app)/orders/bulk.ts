@@ -9,6 +9,7 @@ import { mergeKey, submitGroupToPrintify, type SubmitResult } from "@/lib/fulfil
 import { holdOrder, releaseHold } from "@/lib/hold";
 import { sendToPink } from "@/lib/designreq";
 import { PRE_PRODUCTION, matchOrder } from "@/lib/matching";
+import { canonicalColor } from "@/lib/products";
 
 export type BulkState = { results?: SubmitResult[]; error?: string; ok?: string } | undefined;
 
@@ -90,13 +91,14 @@ export async function bulkAction(_prev: BulkState, formData: FormData): Promise<
       );
       const target = rows.filter((r) => !sent.has(r.id)).map((r) => r.id);
       if (!target.length) return { error: "Các đơn đã chọn đều đã đi đơn." };
-      const set: Record<string, string | null> = {};
-      if (productTypeId) set.productTypeId = productTypeId;
-      if (color) set.color = color;
-      await db.update(orderItems).set(set).where(inArray(orderItems.orderId, target));
-      const items = await db.select({ itemId: orderItems.itemId }).from(orderItems).where(inArray(orderItems.orderId, target));
-      for (const it of items)
+      // Từng sản phẩm: đổi phôi/màu, màu viết theo đúng tên của phôi
+      const items = await db.select().from(orderItems).where(inArray(orderItems.orderId, target));
+      for (const it of items) {
+        const pt = productTypeId ?? it.productTypeId;
+        const set = { productTypeId: pt, color: await canonicalColor(pt, color ?? it.color) };
+        await db.update(orderItems).set(set).where(eq(orderItems.id, it.id));
         await db.insert(itemPresets).values({ itemId: it.itemId, ...set }).onConflictDoUpdate({ target: itemPresets.itemId, set });
+      }
       for (const id of target) {
         const r = rows.find((x) => x.id === id)!;
         if (PRE_PRODUCTION.includes(r.status)) await matchOrder(id);

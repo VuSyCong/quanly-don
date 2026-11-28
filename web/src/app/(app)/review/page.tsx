@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { originalUrl } from "@/lib/filecache";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
@@ -66,7 +67,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
         files: d.files.map((f) => ({
           label: POSITIONS[f.position] ?? f.position,
           preview: f.previewPath ? fileUrl(f.previewPath) : null,
-          full: fileUrl(f.storagePath),
+          full: originalUrl(f),
           warnings: [],
         })),
         shirtColor: it.color,
@@ -99,7 +100,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
         files: d.files.map((f) => ({
           label: POSITIONS[f.position] ?? f.position,
           preview: f.previewPath ? fileUrl(f.previewPath) : null,
-          full: fileUrl(f.storagePath),
+          full: originalUrl(f),
           warnings: (f.checks as DesignChecks | null)?.warnings ?? [],
         })),
         shirtColor: color,

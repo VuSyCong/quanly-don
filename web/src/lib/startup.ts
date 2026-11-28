@@ -49,6 +49,9 @@ export function startupRematch() {
     try {
       await backfillShipBy();
       await backfillImageHashes();
+      // Phiên nhập design đang chạy dở trước khi khởi động lại → chạy tiếp
+      const { kickImportWorker } = await import("./importer");
+      kickImportWorker();
       const n = await rematchOpenOrders();
       console.log(`Đã ghép lại design cho ${n} đơn`);
     } catch (e) {

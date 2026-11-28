@@ -12,6 +12,7 @@
   "dependencies": {
     "bcryptjs": "3.0.3",
     "drizzle-orm": "0.45.4",
+    "exceljs": "4.4.0",
     "jose": "6.2.18",
     "next": "15.5.29",
     "postgres": "3.4.9",

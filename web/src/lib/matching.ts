@@ -49,11 +49,43 @@ export function similarity(a: string[], b: string[]) {
 
 type LibEntry = { designId: string; tokens: string[] };
 type ImgEntry = { designId: string; hash: string };
-type Library = { titles: LibEntry[]; images: ImgEntry[]; cfg: MatchSettings };
+type TitleIndex = { entries: LibEntry[]; byToken: Map<string, number[]> };
+type Library = { titles: TitleIndex; images: ImgEntry[]; cfg: MatchSettings };
+
+// Thư viện lớn (hàng trăm nghìn design): giữ chỉ mục tiêu đề trong bộ nhớ, chỉ dựng lại khi thư viện đổi.
+const g = globalThis as unknown as { __qldTitles?: { sig: string; at: number; index: TitleIndex } };
+
+/** Bỏ chỉ mục tiêu đề đang giữ (gọi sau khi thêm/sửa design hàng loạt). */
+export function invalidateTitleIndex() {
+  g.__qldTitles = undefined;
+}
+
+async function titleIndex(): Promise<TitleIndex> {
+  const [sig] = await db.execute<{ a: number; b: string | null; c: number; d: string | null }>(sql`
+    select (select count(*) from designs where status = 'ACTIVE' and for_order_id is null)::int as a,
+           (select max(updated_at)::text from designs) as b,
+           (select count(*) from design_items)::int as c,
+           (select max(created_at)::text from design_items) as d`);
+  const key = JSON.stringify(sig);
+  const c = g.__qldTitles;
+  if (c && c.sig === key && Date.now() - c.at < 30 * 60_000) return c.index;
+  const entries = await loadTitles();
+  const byToken = new Map<string, number[]>();
+  entries.forEach((e, i) => {
+    for (const t of e.tokens) {
+      const arr = byToken.get(t);
+      if (arr) arr.push(i);
+      else byToken.set(t, [i]);
+    }
+  });
+  const index = { entries, byToken };
+  g.__qldTitles = { sig: key, at: Date.now(), index };
+  return index;
+}
 
 /** Thư viện để ghép: tiêu đề các design đang dùng + dấu ảnh eBay của các đơn đã có design xác nhận. */
 async function loadLibrary(): Promise<Library> {
-  const [titles, images, cfg] = await Promise.all([loadTitles(), loadImages(), getMatchSettings()]);
+  const [titles, images, cfg] = await Promise.all([titleIndex(), loadImages(), getMatchSettings()]);
   return { titles, images, cfg };
 }
 
@@ -91,11 +123,14 @@ async function loadTitles(): Promise<LibEntry[]> {
   ];
 }
 
-/** Điểm giống tiêu đề cao nhất của từng design. */
-function titleScores(title: string, lib: LibEntry[], rejected: string[]) {
+/** Điểm giống tiêu đề cao nhất của từng design (chỉ xét design có chung ít nhất 1 từ). */
+function titleScores(title: string, lib: TitleIndex, rejected: string[]) {
   const t = tokens(title);
   const m = new Map<string, number>();
-  for (const e of lib) {
+  const cand = new Set<number>();
+  for (const w of t) for (const i of lib.byToken.get(w) ?? []) cand.add(i);
+  for (const i of cand) {
+    const e = lib.entries[i];
     if (rejected.includes(e.designId)) continue;
     const score = similarity(t, e.tokens);
     if (score > (m.get(e.designId) ?? -1)) m.set(e.designId, score);
