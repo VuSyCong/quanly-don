@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { DesignZoom } from "@/components/DesignZoom";
+import Link from "next/link";
+import { CompareView } from "@/components/Compare";
 import { confirmMatch, rejectMatchGroup } from "../orders/[id]/actions";
 import { approveDesign, rejectDesign } from "../designs/actions";
 
@@ -93,16 +94,17 @@ export function ReviewDeck({ cards, mode }: { cards: Card[]; mode: "match" | "de
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (asking || (e.target as HTMLElement)?.tagName === "TEXTAREA" || (e.target as HTMLElement)?.tagName === "INPUT") return;
-      if (document.querySelector(".zoombox")) return;
       const k = e.key.toLowerCase();
       if (k === "y") act("yes");
       else if (k === "n") act("no");
       else if (k === "s") act("skip");
       else if (e.key === "ArrowLeft") setI((x) => Math.max(0, x - 1));
+      else if (e.key === "ArrowRight") act("skip");
+      else if (e.key === "Escape") router.push("/orders");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [act, asking]);
+  }, [act, asking, router]);
 
   const counts = Object.values(done);
   if (!card) {
@@ -125,92 +127,81 @@ export function ReviewDeck({ cards, mode }: { cards: Card[]; mode: "match" | "de
     );
   }
 
+  const tabs = (
+    <span className="cmptabs">
+      <Link href="/review?mode=match" className={mode === "match" ? "on" : ""}>
+        Xác nhận design gợi ý
+      </Link>
+      <Link href="/review?mode=design" className={mode === "design" ? "on" : ""}>
+        Kiểm tra design mới
+      </Link>
+    </span>
+  );
+
   return (
-    <div className="deck">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <strong>
-          {i + 1}/{cards.length}
-        </strong>
-        <span className="muted">
-          Phím: <kbd>Y</kbd> {mode === "match" ? "đúng" : "đạt"} · <kbd>N</kbd> {mode === "match" ? "không phải" : "không đạt"} · <kbd>S</kbd> bỏ qua ·{" "}
-          <kbd>←</kbd> quay lại · bấm ảnh design để xem lớn
-        </span>
-      </div>
-      {done[card.key] && <div className="notice warn">Mục này đã xử lý ({done[card.key]}).</div>}
-      <div className="deckgrid">
-        <div className="card">
-          <div className="muted small">Sản phẩm eBay</div>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {card.imageUrl ? <img className="deckimg" src={card.imageUrl} alt="" /> : <div className="deckimg" />}
-          <strong>{card.title}</strong>
-          <div className="muted">{card.subtitle}</div>
+    <CompareView
+      resetKey={card.key}
+      heading={card.title}
+      topExtra={tabs}
+      counter={`${i + 1}/${cards.length}`}
+      onPrev={() => setI((x) => Math.max(0, x - 1))}
+      onNext={() => act("skip")}
+      prevDisabled={i === 0}
+      onClose={() => router.push("/orders")}
+      ebayImage={card.imageUrl}
+      ebayLabel={card.subtitle}
+      designTitle={card.designTitle}
+      files={card.files.map((f) => ({ label: f.label, preview: f.preview, full: f.full, warnings: f.warnings }))}
+      shirtColor={card.shirtColor}
+      shirtHex={card.shirtHex}
+      footer={
+        <>
           {card.notes.map((n) => (
-            <div key={n} className="notice warn" style={{ marginTop: 8 }}>
+            <span key={n} className="badge warn">
               {n}
-            </div>
+            </span>
           ))}
-        </div>
-        <div className="card">
-          <div className="muted small">{mode === "match" ? "Design gợi ý" : "Design cần kiểm tra"}</div>
-          <strong>{card.designTitle}</strong>
-          <div className="deckfiles">
-            {card.files.map((f) => (
-              <div key={f.full}>
-                {f.preview ? (
-                  <DesignZoom className="dprev big" preview={f.preview} full={f.full} title={`${card.designTitle} — ${f.label}`} shirtColor={card.shirtColor} shirtHex={card.shirtHex} />
-                ) : (
-                  <div className="dprev big" />
-                )}
-                <div className="muted small">{f.label}</div>
-                {f.warnings.length > 0 && (
-                  <ul className="checks">
-                    {f.warnings.map((w) => (
-                      <li key={w}>{w}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-      {asking ? (
-        <div className="card form">
-          <label>
-            Lý do không đạt (Enter để gửi, Esc để huỷ)
-            <textarea
-              ref={reasonRef}
-              rows={2}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  if (reason.trim()) act("no", reason.trim());
-                }
-                if (e.key === "Escape") setAsking(false);
-              }}
-            />
-          </label>
-        </div>
-      ) : (
-        <div className="row">
-          <button className="btn" disabled={busy} onClick={() => act("yes")}>
-            {mode === "match" ? "Đúng design này (Y)" : "Đạt (Y)"}
-          </button>
-          <button className="btn danger" disabled={busy} onClick={() => act("no")}>
-            {mode === "match" ? "Không phải (N)" : "Không đạt (N)"}
-          </button>
-          <button className="btn secondary" disabled={busy} onClick={() => act("skip")}>
-            Bỏ qua (S)
-          </button>
-          <button className="btn secondary" disabled={busy || i === 0} onClick={() => setI((x) => Math.max(0, x - 1))}>
-            ← Quay lại
-          </button>
+          {done[card.key] && <span className="badge good">Đã xử lý mục này</span>}
+          <span className="grow" />
+          {asking ? (
+            <>
+              <textarea
+                ref={reasonRef}
+                rows={1}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    if (reason.trim()) act("no", reason.trim());
+                  }
+                  if (e.key === "Escape") setAsking(false);
+                }}
+                placeholder="Lý do không đạt — Enter để gửi, Esc để huỷ"
+                style={{ width: 380, height: 36 }}
+              />
+              <button className="btn small danger" disabled={busy || !reason.trim()} onClick={() => act("no", reason.trim())}>
+                Trả lại
+              </button>
+            </>
+          ) : (
+            <>
+              <button className="btn" disabled={busy} onClick={() => act("yes")}>
+                {mode === "match" ? "Đúng design này (Y)" : "Đạt (Y)"}
+              </button>
+              <button className="btn danger" disabled={busy} onClick={() => act("no")}>
+                {mode === "match" ? "Không phải (N)" : "Không đạt (N)"}
+              </button>
+              <button className="btn secondary" disabled={busy} onClick={() => act("skip")}>
+                Bỏ qua (S)
+              </button>
+            </>
+          )}
           {busy && <span className="muted">Đang lưu…</span>}
-        </div>
-      )}
-      {err && <div className="notice bad">{err}</div>}
-    </div>
+          {err && <span className="badge bad">{err}</span>}
+          <span className="muted small">Bấm ảnh để phóng to · ← quay lại · Esc thoát</span>
+        </>
+      }
+    />
   );
 }

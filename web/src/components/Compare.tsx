@@ -54,14 +54,138 @@ const BG: Record<Exclude<Bg, "shirt">, string> = {
   white: "#fff",
 };
 
+export type ViewFile = { label: string; preview: string | null; full: string; warnings?: string[] };
+
+/**
+ * Khung so sánh toàn màn hình dùng chung (trang Đơn hàng và Duyệt lướt):
+ * mẫu eBay bên trái (ảnh cỡ lớn), design bên phải (ảnh gốc, đổi nền theo màu áo), thanh dưới do nơi dùng truyền vào.
+ */
+export function CompareView(props: {
+  resetKey: string;
+  heading: React.ReactNode;
+  topExtra?: React.ReactNode;
+  counter: string;
+  onPrev: () => void;
+  onNext: () => void;
+  prevDisabled?: boolean;
+  nextDisabled?: boolean;
+  onClose?: () => void;
+  ebayImage: string | null;
+  ebayLabel?: string | null;
+  designTitle: string | null;
+  files: ViewFile[];
+  shirtColor: string | null;
+  shirtHex: string | null;
+  footer: React.ReactNode;
+}) {
+  const [bg, setBg] = useState<Bg>("shirt");
+  const [zoomL, setZoomL] = useState(false);
+  const [zoomR, setZoomR] = useState(false);
+  const [fileIdx, setFileIdx] = useState(0);
+  const [loaded, setLoaded] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    setZoomL(false);
+    setZoomR(false);
+    setFileIdx(0);
+  }, [props.resetKey]);
+
+  const f = props.files[fileIdx] ?? props.files[0];
+  const designSrc = f ? (loaded[f.full] ? f.full : f.preview) : null;
+  const big = bigEbayImage(props.ebayImage);
+  const background = bg === "shirt" ? props.shirtHex ?? BG.checker : BG[bg];
+
+  return (
+    <div className="cmpbox" role="dialog" aria-label="So sánh mẫu eBay và design">
+      <div className="zoombar">
+        <strong>{props.counter}</strong>
+        <span className="muted">{props.heading}</span>
+        {props.topExtra}
+        <span className="grow" />
+        <button type="button" onClick={props.onPrev} disabled={props.prevDisabled}>
+          ← Trước
+        </button>
+        <button type="button" onClick={props.onNext} disabled={props.nextDisabled}>
+          Sau →
+        </button>
+        {props.onClose && (
+          <>
+            <span className="sepv" />
+            <button type="button" onClick={props.onClose}>
+              Đóng (Esc)
+            </button>
+          </>
+        )}
+      </div>
+
+      <div className="cmpgrid">
+        <div className="cmppane">
+          <div className="cmphead">
+            Mẫu eBay <span className="muted">{props.ebayLabel ?? ""}</span>
+          </div>
+          <div className={`cmpimg ${zoomL ? "zoomed" : ""}`} style={{ background: "#fff" }} onClick={() => setZoomL(!zoomL)}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {big ? <img src={big} alt="" /> : <span className="muted">Không có ảnh eBay</span>}
+          </div>
+        </div>
+        <div className="cmppane">
+          <div className="cmphead">
+            {props.designTitle ? <>Design {props.designTitle}</> : "Chưa có design"}
+            {props.files.length > 1 &&
+              props.files.map((x, i) => (
+                <button key={x.full} type="button" className={i === fileIdx ? "on" : ""} onClick={() => setFileIdx(i)}>
+                  {x.label}
+                </button>
+              ))}
+            <span className="grow" />
+            <span className="muted">Nền:</span>
+            {props.shirtHex && (
+              <button type="button" className={bg === "shirt" ? "on" : ""} onClick={() => setBg("shirt")}>
+                Áo {props.shirtColor}
+              </button>
+            )}
+            <button type="button" className={bg === "checker" || (bg === "shirt" && !props.shirtHex) ? "on" : ""} onClick={() => setBg("checker")}>
+              Caro
+            </button>
+            <button type="button" className={bg === "black" ? "on" : ""} onClick={() => setBg("black")}>
+              Đen
+            </button>
+            <button type="button" className={bg === "white" ? "on" : ""} onClick={() => setBg("white")}>
+              Trắng
+            </button>
+          </div>
+          {f?.warnings && f.warnings.length > 0 && (
+            <div className="cmpwarn">
+              {f.warnings.map((w) => (
+                <div key={w}>⚠ {w}</div>
+              ))}
+            </div>
+          )}
+          <div className={`cmpimg ${zoomR ? "zoomed" : ""}`} style={{ background }} onClick={() => setZoomR(!zoomR)}>
+            {designSrc ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={designSrc} alt="" />
+            ) : (
+              <span className="muted">Chưa có design</span>
+            )}
+            {f && !loaded[f.full] && (
+              // tải ảnh gốc ở nền, xong mới thay vào cho nét
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={f.full} alt="" style={{ display: "none" }} onLoad={() => setLoaded((m) => ({ ...m, [f.full]: true }))} />
+            )}
+            {f && !loaded[f.full] && <div className="zoomloading">Đang tải ảnh gốc…</div>}
+          </div>
+        </div>
+      </div>
+
+      <div className="cmpfoot">{props.footer}</div>
+    </div>
+  );
+}
+
 /** Khung so sánh toàn màn hình: mẫu eBay bên trái, design bên phải; xử lý luôn bằng phím Y / N, chuyển đơn bằng ← →. */
 export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canAct: boolean }) {
   const router = useRouter();
   const [idx, setIdx] = useState<number | null>(null);
-  const [bg, setBg] = useState<Bg>("shirt");
-  const [zoomL, setZoomL] = useState(false);
-  const [zoomR, setZoomR] = useState(false);
-  const [fullLoaded, setFullLoaded] = useState<Record<string, boolean>>({});
   const [done, setDone] = useState<Record<string, string>>({});
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
@@ -87,8 +211,6 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
       setAsking(false);
       setReason("");
       setErr("");
-      setZoomL(false);
-      setZoomR(false);
       setIdx((i) => (i === null ? null : Math.min(entries.length - 1, Math.max(0, i + d))));
     },
     [entries.length],
@@ -159,136 +281,82 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
   }, [idx, go, act]);
 
   if (!e) return null;
-  const big = bigEbayImage(e.ebayImage);
-  const designSrc = e.designFull && fullLoaded[e.designFull] ? e.designFull : e.designPreview;
-  const background = bg === "shirt" ? e.shirtHex ?? BG.checker : BG[bg];
+  const files: ViewFile[] = e.designFull ? [{ label: "Mặt trước", preview: e.designPreview, full: e.designFull }] : [];
 
   return (
-    <div className="cmpbox" role="dialog" aria-label="So sánh mẫu eBay và design">
-      <div className="zoombar">
-        <strong>
-          Đơn {e.ebayOrderId} · {idx! + 1}/{entries.length}
-        </strong>
-        <span className="muted">{e.title}</span>
-        <span className="grow" />
-        <button type="button" onClick={() => go(-1)} disabled={idx === 0}>
-          ← Trước
-        </button>
-        <button type="button" onClick={() => go(1)} disabled={idx === entries.length - 1}>
-          Sau →
-        </button>
-        <span className="sepv" />
-        <button type="button" onClick={() => setIdx(null)}>
-          Đóng (Esc)
-        </button>
-      </div>
-
-      <div className="cmpgrid">
-        <div className="cmppane">
-          <div className="cmphead">
-            Mẫu eBay <span className="muted">{e.variation ?? ""}</span>
-          </div>
-          <div className={`cmpimg ${zoomL ? "zoomed" : ""}`} style={{ background: "#fff" }} onClick={() => setZoomL(!zoomL)}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {big ? <img src={big} alt="" /> : <span className="muted">Không có ảnh eBay</span>}
-          </div>
-        </div>
-        <div className="cmppane">
-          <div className="cmphead">
-            {e.designTitle ? <>Design {e.designTitle}</> : "Chưa có design"}
-            <span className="grow" />
-            <span className="muted">Nền:</span>
-            {e.shirtHex && (
-              <button type="button" className={bg === "shirt" ? "on" : ""} onClick={() => setBg("shirt")}>
-                Áo {e.shirtColor}
-              </button>
-            )}
-            <button type="button" className={bg === "checker" || (bg === "shirt" && !e.shirtHex) ? "on" : ""} onClick={() => setBg("checker")}>
-              Caro
-            </button>
-            <button type="button" className={bg === "black" ? "on" : ""} onClick={() => setBg("black")}>
-              Đen
-            </button>
-            <button type="button" className={bg === "white" ? "on" : ""} onClick={() => setBg("white")}>
-              Trắng
-            </button>
-          </div>
-          <div className={`cmpimg ${zoomR ? "zoomed" : ""}`} style={{ background }} onClick={() => setZoomR(!zoomR)}>
-            {designSrc ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={designSrc} alt="" />
-            ) : (
-              <span className="muted">Chưa có design</span>
-            )}
-            {e.designFull && !fullLoaded[e.designFull] && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={e.designFull}
-                alt=""
-                style={{ display: "none" }}
-                onLoad={() => setFullLoaded((m) => ({ ...m, [e.designFull!]: true }))}
+    <CompareView
+      resetKey={e.key}
+      heading={<>Đơn {e.ebayOrderId} · {e.title}</>}
+      counter={`${idx! + 1}/${entries.length}`}
+      onPrev={() => go(-1)}
+      onNext={() => go(1)}
+      prevDisabled={idx === 0}
+      nextDisabled={idx === entries.length - 1}
+      onClose={() => setIdx(null)}
+      ebayImage={e.ebayImage}
+      ebayLabel={e.variation}
+      designTitle={e.designTitle}
+      files={files}
+      shirtColor={e.shirtColor}
+      shirtHex={e.shirtHex}
+      footer={
+        <>
+          {e.personalizationText && (
+            <span className="badge warn">
+              Khách yêu cầu in: <strong>{e.personalizationText}</strong>
+            </span>
+          )}
+          {mode === "match" && <span className="badge warn">Design gợi ý · giống {e.matchScore ?? 0}%</span>}
+          {mode === "check" && <span className="badge warn">Design chờ kiểm tra</span>}
+          <span className="grow" />
+          {done[e.key] ? (
+            <span className="badge good">{done[e.key]}</span>
+          ) : !canAct ? null : asking ? (
+            <>
+              <input
+                autoFocus
+                value={reason}
+                onChange={(x) => setReason(x.target.value)}
+                onKeyDown={(x) => x.key === "Enter" && reason.trim() && act(false, reason.trim())}
+                placeholder="Lý do không đạt, Enter để gửi"
+                style={{ width: 360 }}
               />
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="cmpfoot">
-        {e.personalizationText && (
-          <span className="badge warn">
-            Khách yêu cầu in: <strong>{e.personalizationText}</strong>
-          </span>
-        )}
-        {mode === "match" && <span className="badge warn">Design gợi ý · giống {e.matchScore ?? 0}%</span>}
-        {mode === "check" && <span className="badge warn">Design chờ kiểm tra</span>}
-        <span className="grow" />
-        {done[e.key] ? (
-          <span className="badge good">{done[e.key]}</span>
-        ) : !canAct ? null : asking ? (
-          <>
-            <input
-              autoFocus
-              value={reason}
-              onChange={(x) => setReason(x.target.value)}
-              onKeyDown={(x) => x.key === "Enter" && reason.trim() && act(false, reason.trim())}
-              placeholder="Lý do không đạt, Enter để gửi"
-              style={{ width: 360 }}
-            />
-            <button type="button" className="btn small danger" disabled={!reason.trim() || busy} onClick={() => act(false, reason.trim())}>
-              Trả lại
-            </button>
-          </>
-        ) : mode === "match" ? (
-          <>
-            <button type="button" className="btn" disabled={busy} onClick={() => act(true)}>
-              Đúng design này (Y)
-            </button>
+              <button type="button" className="btn small danger" disabled={!reason.trim() || busy} onClick={() => act(false, reason.trim())}>
+                Trả lại
+              </button>
+            </>
+          ) : mode === "match" ? (
+            <>
+              <button type="button" className="btn" disabled={busy} onClick={() => act(true)}>
+                Đúng design này (Y)
+              </button>
+              <button type="button" className="btn danger" disabled={busy} onClick={() => act(false)}>
+                Không phải (N)
+              </button>
+            </>
+          ) : mode === "check" ? (
+            <>
+              <button type="button" className="btn" disabled={busy} onClick={() => act(true)}>
+                Đạt (Y)
+              </button>
+              <button type="button" className="btn danger" disabled={busy} onClick={() => act(false)}>
+                Không đạt (N)
+              </button>
+            </>
+          ) : mode === "linked" ? (
             <button type="button" className="btn danger" disabled={busy} onClick={() => act(false)}>
-              Không phải (N)
+              Bỏ ghép (N)
             </button>
-          </>
-        ) : mode === "check" ? (
-          <>
-            <button type="button" className="btn" disabled={busy} onClick={() => act(true)}>
-              Đạt (Y)
-            </button>
-            <button type="button" className="btn danger" disabled={busy} onClick={() => act(false)}>
-              Không đạt (N)
-            </button>
-          </>
-        ) : mode === "linked" ? (
-          <button type="button" className="btn danger" disabled={busy} onClick={() => act(false)}>
-            Bỏ ghép (N)
-          </button>
-        ) : (
-          <Link className="btn" href={`/orders/${e.orderId}`}>
-            Tải / gắn design
-          </Link>
-        )}
-        {busy && <span className="muted">Đang lưu…</span>}
-        {err && <span className="badge bad">{err}</span>}
-        <span className="muted small">Bấm ảnh để phóng to · ← → chuyển sản phẩm</span>
-      </div>
-    </div>
+          ) : (
+            <Link className="btn" href={`/orders/${e.orderId}`}>
+              Tải / gắn design
+            </Link>
+          )}
+          {busy && <span className="muted">Đang lưu…</span>}
+          {err && <span className="badge bad">{err}</span>}
+          <span className="muted small">Bấm ảnh để phóng to · ← → chuyển sản phẩm</span>
+        </>
+      }
+    />
   );
 }
