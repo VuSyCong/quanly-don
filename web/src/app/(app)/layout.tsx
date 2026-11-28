@@ -15,8 +15,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     ? await db.select({ n: count() }).from(schema.designs).where(eq(schema.designs.status, "CHECKING"))
     : [{ n: 0 }];
 
-  const items: NavItem[] = [{ href: "/orders", match: "/orders", label: "Đơn hàng", icon: "truck" }];
+  // Doanh thu đứng đầu (admin, seller), rồi tới Đơn hàng
+  const items: NavItem[] = [];
   if (admin || user.role === "SELLER") items.push({ href: "/dashboard", match: "/dashboard", label: "Doanh thu", icon: "chart" });
+  items.push({ href: "/orders", match: "/orders", label: "Đơn hàng", icon: "truck" });
   if (canUploadDesigns(user.role))
     items.push({ href: checking ? "/designs?tab=CHECKING" : "/designs", match: "/designs", label: "Thư viện design", icon: "image", count: checking });
   if (canEditDesigns(user.role)) items.push({ href: "/review", match: "/review", label: "Duyệt lướt", icon: "bolt" });

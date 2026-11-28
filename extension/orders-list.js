@@ -115,11 +115,57 @@
       Q.banner(null);
       known = r.data.known || {};
     }
+    const need = [];
+    const track = [];
     for (const tr of orderRows()) {
       const id = idOf(tr);
       badge(tr, id);
       trackingButtons(id);
+      const k = known[id];
+      if (!k && !cancels[id]) need.push(id);
+      if (k && k.tracking && k.status === "TRACKED") track.push(id);
     }
+    summary(need, track);
+  }
+
+  // Dòng tóm tắt cho seller: số đơn chưa get, số đơn cần add tracking (trong các đơn đang hiện trên trang)
+  const jump = { need: 0, track: 0 };
+  function goTo(kind, ids) {
+    if (!ids.length) return;
+    const id = ids[jump[kind]++ % ids.length];
+    const tr = orderRows().find((r) => idOf(r) === id);
+    if (!tr) return;
+    tr.scrollIntoView({ behavior: "smooth", block: "center" });
+    for (const r of rowsOfOrder(id)) {
+      r.classList.add("qld-flash");
+      setTimeout(() => r.classList.remove("qld-flash"), 1800);
+    }
+  }
+  function summary(need, track) {
+    let el = document.getElementById("qld-summary");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "qld-summary";
+      document.body.appendChild(el);
+    }
+    el.className = need.length || track.length ? "" : "qld-allok";
+    el.replaceChildren();
+    const item = (n, text, kind, ids) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "qld-sum-item" + (n ? " qld-sum-hot" : "");
+      b.innerHTML = "<b></b> ";
+      b.firstChild.textContent = String(n);
+      b.append(text);
+      b.title = n ? "Bấm để nhảy tới từng đơn" : "";
+      b.addEventListener("click", () => goTo(kind, ids));
+      return b;
+    };
+    el.append(item(need.length, "đơn chưa get", "need", need), item(track.length, "đơn cần add tracking", "track", track));
+    const note = document.createElement("span");
+    note.className = "qld-sum-note";
+    note.textContent = "trên trang này";
+    el.append(note);
   }
 
   const schedule = () => {
