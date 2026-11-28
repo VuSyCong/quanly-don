@@ -6,7 +6,8 @@ import { countryCode } from "./country";
 import { publicFileUrl } from "./pubfile";
 import { createOrder, getOrder, PrintifyError, type POrder } from "./printify";
 import { DEFAULT_PLACEMENT, resolveVariant, type Placement } from "./products";
-import { getPrintifySettings, savePrintifySettings } from "./settings";
+import { getMangoSettings, getPrintifySettings, savePrintifySettings } from "./settings";
+import { MANGO_STATUS_LABEL, MangoError, createOrder as createMango, getOrder as getMango, type MangoOrder } from "./mango";
 import { logActivity } from "./auth";
 
 const { orders, fulfillments } = schema;
@@ -119,6 +120,83 @@ export async function buildPrintifyOrder(order: FullOrder) {
   return { problems, body };
 }
 
+const MANGO_KEYS: Record<string, string> = { FRONT: "front", BACK: "back", SLEEVE_L: "left_sleeve", SLEEVE_R: "right_sleeve" };
+const bigEbay = (url: string | null) => (url ? url.replace(/s-l\d+(\.\w+)/, "s-l1600$1") : null);
+
+/** Dựng đơn Mango: đi theo SKU của biến thể, file in theo vị trí front/back… (file in đúng khổ của Mango). */
+export async function buildMangoOrder(order: FullOrder) {
+  const problems: string[] = [];
+  const items: unknown[] = [];
+  let pt: FullOrder["items"][number]["productType"] = null;
+  for (const it of order.items) {
+    const name = `"${it.title.slice(0, 40)}…"`;
+    if (!it.productType) problems.push(`${name}: chưa chọn loại phôi.`);
+    if (!it.color) problems.push(`${name}: chưa có màu áo.`);
+    if (!it.size) problems.push(`${name}: chưa có size.`);
+    if (!it.design || !it.design.files.length) problems.push(`${name}: chưa có design.`);
+    if (!it.productType || !it.color || !it.size || !it.design) continue;
+    pt ??= it.productType;
+    const v = await resolveVariant(it.productType.id, it.color, it.size);
+    if (!v?.sku) {
+      problems.push(`${name}: phôi ${it.productType.name} không có màu "${it.color}" size "${it.size}".`);
+      continue;
+    }
+    const areas = Object.keys((v.placeholders ?? {}) as object);
+    const print_files: { key: string; url: string }[] = [];
+    for (const f of it.design.files) {
+      const key = MANGO_KEYS[f.position];
+      if (!key) continue;
+      if (areas.length && !areas.includes(key)) {
+        problems.push(`${name}: phôi không in được vị trí "${key}".`);
+        continue;
+      }
+      print_files.push({ key, url: publicFileUrl(f.storagePath) });
+    }
+    if (!print_files.length) {
+      problems.push(`${name}: design không có file ở vị trí in được.`);
+      continue;
+    }
+    const mock = bigEbay(it.imageUrl);
+    items.push({
+      sku: v.sku,
+      quantity: it.quantity,
+      production_config: "default",
+      print_files,
+      ...(mock ? { preview_files: [{ key: "mockup_front_url", url: mock }] } : {}),
+    });
+  }
+  if (!order.address1 || !order.city || !order.postalCode) problems.push("Địa chỉ giao hàng thiếu (địa chỉ, thành phố hoặc mã bưu điện).");
+  const full = (order.shipName ?? order.buyerName ?? "").trim();
+  const sp = full.lastIndexOf(" ");
+  const body = {
+    order_id: `${order.ebayOrderId}-${Date.now().toString(36)}`,
+    first_name: sp > 0 ? full.slice(0, sp) : full || "Customer",
+    last_name: sp > 0 ? full.slice(sp + 1) : ".",
+    phone: order.phone ?? "",
+    address_line_1: order.address1,
+    address_line_2: order.address2 ?? "",
+    city: order.city,
+    state: order.state ?? "",
+    zip: order.postalCode,
+    country: order.country ?? "United States",
+    facility: pt?.facility ?? undefined,
+    production_line_id: pt?.productionLineId ?? undefined,
+    shipping_method: pt?.shippingMethod ?? "standard",
+    seller: order.account.name,
+    note: `eBay ${order.ebayOrderId}`,
+    items,
+  };
+  return { problems, body };
+}
+
+/** Supplier của đơn = supplier của loại phôi; các sản phẩm trong 1 đơn phải cùng supplier. */
+function supplierOf(order: FullOrder): string | null {
+  const set = new Set(order.items.map((i) => i.productType?.supplier ?? "PRINTIFY"));
+  return set.size === 1 ? [...set][0] : null;
+}
+
+export const SUPPLIER_NAME: Record<string, string> = { PRINTIFY: "Printify", MANGO: "Mango" };
+
 export type SubmitResult = { orderId: string; ebayOrderId: string; ok: boolean; message: string };
 
 /** Đi đơn một đơn lên Printify (vào trạng thái On hold). */
@@ -157,12 +235,21 @@ export async function submitGroupToPrintify(orderIds: string[], userId: string):
       results.push({ ...base, ok: false, message: "Đơn chưa ở trạng thái Đủ điều kiện." });
       continue;
     }
-    if (order.fulfillments.some((f) => f.active && f.externalId && f.status !== "canceled")) {
+    if (order.fulfillments.some((f) => f.active && f.externalId && !["canceled", "cancelled"].includes(f.status ?? ""))) {
       results.push({ ...base, ok: false, message: "Đơn đã đi rồi." });
       continue;
     }
     loaded.push(order);
   }
+  if (!loaded.length) return results;
+
+  // Tách theo supplier: đơn Mango đi đường riêng
+  const mixed = loaded.filter((o) => !supplierOf(o));
+  for (const o of mixed)
+    results.push({ orderId: o.id, ebayOrderId: o.ebayOrderId, ok: false, message: "Đơn có sản phẩm thuộc 2 supplier khác nhau, hãy chọn cùng một loại phôi." });
+  const mango = loaded.filter((o) => supplierOf(o) === "MANGO");
+  if (mango.length) results.push(...(await submitMangoGroup(mango, userId)));
+  loaded.splice(0, loaded.length, ...loaded.filter((o) => supplierOf(o) === "PRINTIFY"));
   if (!loaded.length) return results;
 
   const settings = await getPrintifySettings();
@@ -184,7 +271,7 @@ export async function submitGroupToPrintify(orderIds: string[], userId: string):
     await db
       .update(fulfillments)
       .set({ active: false })
-      .where(and(eq(fulfillments.orderId, g.order.id), eq(fulfillments.status, "canceled")));
+      .where(and(eq(fulfillments.orderId, g.order.id), inArray(fulfillments.status, ["canceled", "cancelled"])));
 
   const first = good[0];
   const ranges: { start: number; count: number }[] = [];
@@ -240,6 +327,136 @@ export async function submitGroupToPrintify(orderIds: string[], userId: string):
   return results;
 }
 
+async function submitMangoGroup(group: FullOrder[], userId: string): Promise<SubmitResult[]> {
+  const results: SubmitResult[] = [];
+  const fail = (o: FullOrder, message: string): SubmitResult => ({ orderId: o.id, ebayOrderId: o.ebayOrderId, ok: false, message });
+  const s = await getMangoSettings();
+  if (!s.token) return group.map((o) => fail(o, "Chưa kết nối Mango (Admin → Kết nối Mango)."));
+  if (!process.env.APP_URL) return group.map((o) => fail(o, "Server thiếu APP_URL nên Mango không tải được file design."));
+  const good: { order: FullOrder; body: Awaited<ReturnType<typeof buildMangoOrder>>["body"] }[] = [];
+  for (const order of group) {
+    const { problems, body } = await buildMangoOrder(order);
+    if (problems.length) results.push(fail(order, problems.join(" ")));
+    else good.push({ order, body });
+  }
+  if (!good.length) return results;
+  for (const g of good)
+    await db.update(fulfillments).set({ active: false }).where(and(eq(fulfillments.orderId, g.order.id), inArray(fulfillments.status, ["canceled", "cancelled"])));
+
+  const first = good[0];
+  const ranges: { start: number; count: number }[] = [];
+  const items: unknown[] = [];
+  for (const g of good) {
+    ranges.push({ start: items.length, count: g.body.items.length });
+    items.push(...g.body.items);
+  }
+  const merged = good.length > 1;
+  const body = { ...first.body, items, note: merged ? `eBay ${good.map((g) => g.order.ebayOrderId).join(", ")}` : first.body.note };
+  try {
+    const res = await createMango(body);
+    const ids: string[] = [];
+    for (let i = 0; i < good.length; i++) {
+      const g = good[i];
+      const share = good.length;
+      const [f] = await db
+        .insert(fulfillments)
+        .values({
+          orderId: g.order.id,
+          supplier: "MANGO",
+          externalId: res.id ?? body.order_id,
+          status: res.status ?? "new_order",
+          createdBy: userId,
+          // Giá vốn: phần sản phẩm theo dòng của đơn này, ship/thuế chia đều nếu gộp
+          costProduction: Math.round(
+            ((res as { items?: { base_cost?: number; quantity?: number }[] }).items ?? [])
+              .slice(ranges[i].start, ranges[i].start + ranges[i].count)
+              .reduce((a, x) => a + (x.base_cost ?? 0) * (x.quantity ?? 1), 0) * 100,
+          ) || (merged ? null : Math.round((res.subtotal ?? 0) * 100)),
+          costShipping: Math.round((((res.shipping_fee ?? 0) + (res.box_fee ?? 0)) / share) * 100),
+          costTax: Math.round(((res.tax ?? 0) / share) * 100),
+          raw: { request: body, mangoOrderId: body.order_id, lineStart: ranges[i].start, lineCount: ranges[i].count, groupSize: share, last: res },
+        })
+        .returning();
+      ids.push(f.id);
+      await db.update(orders).set({ status: "DRAFTED" }).where(eq(orders.id, g.order.id));
+      await logActivity(userId, "mango_submit", g.order.id, { mangoId: res.id, orderRef: body.order_id, merged });
+      results.push({
+        orderId: g.order.id,
+        ebayOrderId: g.order.ebayOrderId,
+        ok: true,
+        message: merged ? `Đã gộp ${good.length} đơn vào đơn Mango ${body.order_id}.` : `Đã tạo đơn Mango ${body.order_id}.`,
+      });
+    }
+  } catch (e) {
+    const msg = e instanceof MangoError ? e.message : `Lỗi kết nối Mango: ${(e as Error).message}`;
+    for (const g of good) {
+      await db.insert(fulfillments).values({ orderId: g.order.id, supplier: "MANGO", error: msg, active: false, createdBy: userId, raw: { request: body } });
+      await db.update(orders).set({ status: "FAILED" }).where(eq(orders.id, g.order.id));
+      await logActivity(userId, "mango_submit_error", g.order.id, { error: msg });
+      results.push(fail(g.order, msg));
+    }
+  }
+  return results;
+}
+
+const MANGO_MAP: Record<string, OrderStatus> = {
+  new_order: "DRAFTED",
+  on_hold: "DRAFTED",
+  pending: "DRAFTED",
+  in_production: "PRODUCING",
+  processing: "PRODUCING",
+  shipped: "PRODUCING",
+  delivered: "PRODUCING",
+  completed: "PRODUCING",
+  cancelled: "FAILED",
+  canceled: "FAILED",
+};
+
+/** Cập nhật đơn Mango (từ đồng bộ hoặc webhook): trạng thái, tracking; đổi trạng thái đơn eBay theo. */
+export async function applyMangoUpdate(fulfillmentId: string, u: { status?: string; tracking?: string; carrier?: string; trackingUrl?: string; last?: unknown }) {
+  const f = await db.query.fulfillments.findFirst({ where: eq(fulfillments.id, fulfillmentId), with: { order: true } });
+  if (!f) return;
+  await db
+    .update(fulfillments)
+    .set({
+      status: u.status ?? f.status,
+      trackingNumber: u.tracking ?? f.trackingNumber,
+      carrier: u.carrier ?? f.carrier,
+      trackingUrl: u.trackingUrl ?? f.trackingUrl,
+      lastSyncAt: new Date(),
+      error: null,
+      ...(u.last ? { raw: { ...((f.raw as object) ?? {}), last: u.last } } : {}),
+    })
+    .where(eq(fulfillments.id, f.id));
+  if (!KEEP.includes(f.order.status)) {
+    let next: OrderStatus = MANGO_MAP[u.status ?? f.status ?? ""] ?? f.order.status;
+    if (u.tracking ?? f.trackingNumber) next = "TRACKED";
+    if (next !== f.order.status) await db.update(orders).set({ status: next }).where(eq(orders.id, f.orderId));
+  }
+}
+
+async function syncMango(f: { id: string; externalId: string | null; raw: unknown }) {
+  const ref = (f.raw as { mangoOrderId?: string } | null)?.mangoOrderId;
+  let o: MangoOrder | null = null;
+  for (const id of [ref, f.externalId].filter(Boolean) as string[]) {
+    try {
+      o = await getMango(id);
+      break;
+    } catch (e) {
+      if (!(e instanceof MangoError) || e.status !== 404) throw e;
+    }
+  }
+  if (!o) throw new Error("Mango không tìm thấy đơn.");
+  const t = [...(o.trackings ?? []), ...(o.tracking_events ?? [])].find((x) => x.tracking_number && x.primary !== false);
+  await applyMangoUpdate(f.id, {
+    status: o.status,
+    tracking: o.tracking_number ?? t?.tracking_number,
+    carrier: o.carrier ?? t?.carrier,
+    trackingUrl: o.tracking_url ?? t?.tracking_url,
+    last: o,
+  });
+}
+
 const STATUS_MAP: Record<string, OrderStatus> = {
   pending: "DRAFTED",
   "on-hold": "DRAFTED",
@@ -257,6 +474,12 @@ const STATUS_MAP: Record<string, OrderStatus> = {
   "source-check-failed": "FAILED",
 };
 const KEEP: OrderStatus[] = ["ADDED", "DONE", "CANCELLED"];
+
+export function supplierStatusLabel(supplier: string, status: string | null) {
+  if (!status) return "—";
+  if (supplier === "MANGO") return MANGO_STATUS_LABEL[status] ?? status;
+  return PRINTIFY_STATUS_LABEL[status] ?? status;
+}
 
 export const PRINTIFY_STATUS_LABEL: Record<string, string> = {
   pending: "Đang chờ",
@@ -277,6 +500,7 @@ export const PRINTIFY_STATUS_LABEL: Record<string, string> = {
 export async function syncFulfillment(fulfillmentId: string) {
   const f = await db.query.fulfillments.findFirst({ where: eq(fulfillments.id, fulfillmentId), with: { order: true } });
   if (!f || !f.externalId) return;
+  if (f.supplier === "MANGO") return syncMango(f);
   const settings = await getPrintifySettings();
   if (!settings.shopId) throw new Error("Chưa chọn shop Printify.");
   const p: POrder = await getOrder(settings.shopId, f.externalId);
@@ -322,7 +546,6 @@ export async function syncAll(source: string) {
     .where(
       and(
         eq(fulfillments.active, true),
-        eq(fulfillments.supplier, "PRINTIFY"),
         notInArray(orders.status, ["ADDED", "DONE", "CANCELLED"]),
       ),
     );

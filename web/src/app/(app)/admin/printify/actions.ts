@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivity, requireUser } from "@/lib/auth";
-import { encrypt, getPrintifySettings, savePrintifySettings } from "@/lib/settings";
+import { encrypt, getMangoSettings, getPrintifySettings, savePrintifySettings } from "@/lib/settings";
 import { shops } from "@/lib/printify";
 import { syncAll } from "@/lib/fulfill";
 import { syncPink } from "@/lib/designreq";
@@ -53,8 +53,9 @@ export async function syncNow(_p: State): Promise<State> {
   const s = await getPrintifySettings();
   const parts: string[] = [];
   let failed = false;
-  if (s.token && s.shopId) {
-    const r = await syncAll(`Printify bấm tay (${user.name})`);
+  const m = await getMangoSettings();
+  if ((s.token && s.shopId) || m.token) {
+    const r = await syncAll(`Đi đơn bấm tay (${user.name})`);
     parts.push(r.result);
     failed ||= r.fail > 0;
   }
@@ -64,6 +65,6 @@ export async function syncNow(_p: State): Promise<State> {
     failed ||= p.fail > 0;
   }
   revalidatePath("/orders");
-  if (!parts.length) return { error: "Chưa kết nối Printify hay PinkDesign." };
+  if (!parts.length) return { error: "Chưa kết nối Printify, Mango hay PinkDesign." };
   return failed ? { error: parts.join(" · ") } : { ok: parts.join(" · ") };
 }

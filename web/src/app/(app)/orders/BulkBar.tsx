@@ -26,7 +26,7 @@ export function BulkBar({ types }: { types: Types }) {
           Đã chọn <strong>{n}</strong> đơn
         </span>
         <button className="btn small" name="op" value="submit" disabled={pending || !n}>
-          Đi đơn Printify
+          Đi đơn
         </button>
         <label className="inline">
           <input type="checkbox" name="merge" value="1" defaultChecked /> Gộp đơn cùng acc + cùng địa chỉ

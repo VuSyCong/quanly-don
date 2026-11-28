@@ -37,6 +37,7 @@ const ICONS = {
   ),
   shirt: <path {...P} d="M8 3l-5 3 2 4 2-1v12h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0z" />,
   plug: <path {...P} d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
+  box: <path {...P} d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8" />,
   brush: <path {...P} d="M14 4l6 6-8 8H6v-6zM4 20h4" />,
   logout: <path {...P} d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l4-4-4-4M14 12H4" />,
   pin: <path {...P} d="M15 5l-7 7 7 7" />,

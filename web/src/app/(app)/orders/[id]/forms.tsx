@@ -77,7 +77,7 @@ export function SubmitOrderButton({ orderId, retry }: { orderId: string; retry?:
     <form action={action} className="form" style={{ gap: 8 }}>
       <input type="hidden" name="orderId" value={orderId} />
       <button className="btn" disabled={pending}>
-        {pending ? "Đang đi đơn…" : retry ? "Đi đơn Printify lại" : "Đi đơn Printify"}
+        {pending ? "Đang đi đơn…" : retry ? "Đi đơn lại" : "Đi đơn"}
       </button>
       {state?.error && <div className="notice bad">{state.error}</div>}
       {state?.ok && <div className="notice good">{state.ok}</div>}
@@ -91,7 +91,7 @@ export function CancelPrintifyButton({ fulfillmentId }: { fulfillmentId: string 
     <form action={action} className="row">
       <input type="hidden" name="fulfillmentId" value={fulfillmentId} />
       <button className="btn small danger" disabled={pending}>
-        {pending ? "Đang huỷ…" : "Huỷ đơn Printify"}
+        {pending ? "Đang huỷ…" : "Huỷ đơn bên supplier"}
       </button>
       {state?.error && <span className="badge bad">{state.error}</span>}
       {state?.ok && <span className="badge good">{state.ok}</span>}

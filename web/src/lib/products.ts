@@ -2,6 +2,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { variants as fetchVariants } from "./printify";
+import { allVariations } from "./mango";
 import { normalizeSize } from "./sizes";
 
 const { productTypes, productVariants } = schema;
@@ -12,6 +13,7 @@ export const DEFAULT_PLACEMENT: Placement = { mode: "top", scale: 100, offsetY: 
 export async function syncVariants(productTypeId: string) {
   const pt = await db.query.productTypes.findFirst({ where: eq(productTypes.id, productTypeId) });
   if (!pt) throw new Error("Không tìm thấy loại phôi.");
+  if (pt.supplier === "MANGO") return syncMangoVariants(pt.id, pt.externalProductId!, pt.productionLineId ?? undefined);
   const { variants } = await fetchVariants(pt.blueprintId, pt.providerId);
   await db.delete(productVariants).where(eq(productVariants.productTypeId, pt.id));
   const rows = variants
@@ -25,6 +27,26 @@ export async function syncVariants(productTypeId: string) {
     }));
   for (let i = 0; i < rows.length; i += 200) await db.insert(productVariants).values(rows.slice(i, i + 200));
   await db.update(productTypes).set({ variantsSyncedAt: new Date() }).where(eq(productTypes.id, pt.id));
+  return rows.length;
+}
+
+/** Phôi Mango: màu/size/SKU lấy từ danh sách biến thể của sản phẩm (lọc theo dây chuyền sản xuất). */
+async function syncMangoVariants(productTypeId: string, productId: string, lineId?: string) {
+  const list = await allVariations(productId, lineId);
+  await db.delete(productVariants).where(eq(productVariants.productTypeId, productTypeId));
+  const rows = list
+    .filter((v) => v.color && v.size && v.sku && v.is_available !== false)
+    .map((v, i) => ({
+      productTypeId,
+      variantId: i + 1,
+      color: v.color,
+      size: v.size,
+      sku: v.sku,
+      externalVariantId: v.id,
+      placeholders: Object.fromEntries((v.attributes?.print_areas ?? ["front", "back"]).map((a) => [a, { width: 0, height: 0 }])),
+    }));
+  for (let i = 0; i < rows.length; i += 200) await db.insert(productVariants).values(rows.slice(i, i + 200));
+  await db.update(productTypes).set({ variantsSyncedAt: new Date() }).where(eq(productTypes.id, productTypeId));
   return rows.length;
 }
 
@@ -47,7 +69,7 @@ export async function catalogForExtension() {
   });
   return types.map((t) => ({
     id: t.id,
-    name: t.name,
+    name: t.supplier === "MANGO" ? `${t.name} · Mango` : t.name,
     isDefault: t.isDefault,
     colors: sortColors(t.variants.map((v) => v.color)),
     sizes: [...new Set(t.variants.map((v) => v.size))],

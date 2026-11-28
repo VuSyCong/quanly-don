@@ -6,6 +6,7 @@ import { db, schema } from "@/lib/db";
 import { logActivity, requireUser } from "@/lib/auth";
 import { blueprints, providers } from "@/lib/printify";
 import { syncVariants } from "@/lib/products";
+import { productionLines, searchProducts } from "@/lib/mango";
 
 const { productTypes } = schema;
 const ADMINS = ["ADMIN", "SUBADMIN"] as const;
@@ -97,4 +98,56 @@ export async function savePlacement(formData: FormData) {
     .set({ placement: { mode, scale, offsetY }, ...(name ? { name } : {}) })
     .where(eq(productTypes.id, id));
   revalidatePath("/admin/product-types");
+}
+
+export async function mangoSearch(q: string) {
+  await requireUser([...ADMINS]);
+  try {
+    const [products, lines] = await Promise.all([searchProducts(q), productionLines()]);
+    return {
+      products: products.map((p) => ({ id: p.id, title: `${p.name}${p.catalog_name ? ` — ${p.catalog_name}` : ""}` })),
+      lines: lines.filter((l) => l.is_active).map((l) => ({ id: l.id, title: `${l.name}${l.description ? ` — ${l.description}` : ""}`, facilities: l.supported_facilities, methods: l.supported_shipping_methods })),
+    };
+  } catch (e) {
+    return { error: (e as Error).message, products: [], lines: [] };
+  }
+}
+
+export async function createMangoType(input: {
+  name: string;
+  productId: string;
+  productTitle: string;
+  lineId: string;
+  lineTitle: string;
+  facility: string;
+  shippingMethod: string;
+}) {
+  const user = await requireUser([...ADMINS]);
+  if (!input.name.trim() || !input.productId || !input.lineId) return { error: "Thiếu thông tin." };
+  const any = await db.query.productTypes.findFirst();
+  const [pt] = await db
+    .insert(productTypes)
+    .values({
+      name: input.name.trim(),
+      supplier: "MANGO",
+      blueprintId: 0,
+      providerId: 0,
+      blueprintTitle: input.productTitle,
+      providerTitle: `Mango · ${input.lineTitle}`,
+      externalProductId: input.productId,
+      productionLineId: input.lineId,
+      facility: input.facility || null,
+      shippingMethod: input.shippingMethod || "standard",
+      isDefault: !any,
+    })
+    .returning();
+  try {
+    const n = await syncVariants(pt.id);
+    await logActivity(user.id, "product_type_create", pt.id, { ...input, supplier: "MANGO" });
+    revalidatePath("/admin/product-types");
+    return { ok: `Đã thêm ${pt.name} (Mango) với ${n} biến thể màu/size.` };
+  } catch (e) {
+    revalidatePath("/admin/product-types");
+    return { error: `Đã thêm nhưng chưa tải được màu/size: ${(e as Error).message}` };
+  }
 }

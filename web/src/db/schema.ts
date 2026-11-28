@@ -197,6 +197,11 @@ export const productTypes = pgTable("product_types", {
   blueprintTitle: text("blueprint_title"),
   providerId: integer("provider_id").notNull(),
   providerTitle: text("provider_title"),
+  // Phôi của supplier khác Printify (Mango): mã sản phẩm, dây chuyền, kho, cách ship
+  externalProductId: text("external_product_id"),
+  productionLineId: text("production_line_id"),
+  facility: text("facility"),
+  shippingMethod: text("shipping_method"),
   isDefault: boolean("is_default").notNull().default(false),
   active: boolean("active").notNull().default(true),
   // Cách đặt design: { mode: "top" | "center", scale: 100, offsetY: 0 }
@@ -216,6 +221,9 @@ export const productVariants = pgTable(
     variantId: integer("variant_id").notNull(),
     color: text("color").notNull(),
     size: text("size").notNull(),
+    // SKU + mã biến thể bên supplier (Mango đi đơn bằng SKU)
+    sku: text("sku"),
+    externalVariantId: text("external_variant_id"),
     // { front: {width, height}, back: {...} }
     placeholders: jsonb("placeholders"),
   },

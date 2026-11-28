@@ -5,7 +5,7 @@ import type { OrderStatus } from "@/db/schema";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
 import { STATUS_LABEL, money, timeAgo } from "@/lib/format";
 import { MATCH_LABEL, canEditDesigns, matchScoreLabel } from "@/lib/designs";
-import { CAN_SUBMIT, PRINTIFY_STATUS_LABEL, mergeKey } from "@/lib/fulfill";
+import { CAN_SUBMIT, SUPPLIER_NAME, mergeKey, supplierStatusLabel } from "@/lib/fulfill";
 import { catalogForExtension, resolveVariant } from "@/lib/products";
 import { fileUrl } from "@/lib/storage";
 import { colorHex } from "@/lib/colors";
@@ -497,7 +497,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                                     )}
                                     {editor && (
                                       <span className={`badge ${variantOk.get(it.id) ? "good" : "bad"}`}>
-                                        {variantOk.get(it.id) ? "Printify có màu/size" : "Chưa khớp phôi Printify"}
+                                        {variantOk.get(it.id) ? "Phôi có màu/size này" : "Chưa khớp phôi"}
                                       </span>
                                     )}
                                   </div>
@@ -553,9 +553,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                         )}
                         {f && (
                           <div className="card tight">
-                            <strong>Printify {f.externalId}</strong>
+                            <strong>
+                              {SUPPLIER_NAME[f.supplier] ?? f.supplier} {(f.raw as { mangoOrderId?: string } | null)?.mangoOrderId ?? f.externalId}
+                            </strong>
                             <div className="muted">
-                              {PRINTIFY_STATUS_LABEL[f.status ?? ""] ?? f.status}
+                              {supplierStatusLabel(f.supplier, f.status)}
                               {editor && cost !== null && ` · vốn ${cents(cost)}`}
                             </div>
                             {f.error && <div className="badge bad">{f.error}</div>}
@@ -599,7 +601,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                               <button className="btn small secondary">Đồng bộ đơn này</button>
                             </form>
                           )}
-                          {editor && f && (o.status === "CANCELLED" || o.status === "ON_HOLD") && ["on-hold", "pending", "cost-calculation"].includes(f.status ?? "") && (
+                          {editor && f && (o.status === "CANCELLED" || o.status === "ON_HOLD") && ["on-hold", "pending", "cost-calculation", "new_order", "on_hold"].includes(f.status ?? "") && (
                             <CancelPrintifyButton fulfillmentId={f.id} />
                           )}
                           {!designer && o.status === "ON_HOLD" && (

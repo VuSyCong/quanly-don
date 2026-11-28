@@ -95,3 +95,29 @@ export const DEFAULT_MATCH: MatchSettings = { titleStrong: 70, titleWeak: 30, im
 export async function getMatchSettings(): Promise<MatchSettings> {
   return { ...DEFAULT_MATCH, ...((await getSetting<Partial<MatchSettings>>("matching")) ?? {}) };
 }
+
+export type MangoSettings = {
+  token?: string; // đã mã hoá
+  tokenLast4?: string;
+  productionLineId?: string;
+  facility?: string;
+  shippingMethod?: string;
+  webhookSecret?: string;
+  webhookId?: string;
+  lastSyncAt?: string;
+  lastSyncResult?: string;
+};
+
+export async function getMangoSettings() {
+  return (await getSetting<MangoSettings>("mango")) ?? {};
+}
+
+export async function saveMangoSettings(patch: Partial<MangoSettings>) {
+  const cur = await getMangoSettings();
+  await setSetting("mango", { ...cur, ...patch });
+}
+
+export async function mangoToken() {
+  const s = await getMangoSettings();
+  return s.token ? decrypt(s.token) : null;
+}

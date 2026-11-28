@@ -15,7 +15,7 @@ import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
 import { colorHex } from "@/lib/colors";
 import { desc } from "drizzle-orm";
 import { catalogForExtension, resolveVariant } from "@/lib/products";
-import { CAN_SUBMIT, PRINTIFY_STATUS_LABEL } from "@/lib/fulfill";
+import { CAN_SUBMIT, SUPPLIER_NAME, supplierStatusLabel } from "@/lib/fulfill";
 import { timeAgo } from "@/lib/format";
 
 export default async function OrderDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -178,9 +178,9 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                     <strong>{it.productType?.name ?? "chưa chọn phôi"}</strong>
                     <span>· {it.color ?? "chưa có màu"} · {it.size ?? "chưa có size"}</span>
                     {variantOk.get(it.id) ? (
-                      <span className="badge good">Printify có màu/size này</span>
+                      <span className="badge good">Phôi có màu/size này</span>
                     ) : (
-                      <span className="badge bad">Chưa khớp phôi Printify</span>
+                      <span className="badge bad">Chưa khớp phôi</span>
                     )}
                   </div>
                   {editor && !activeF && (
@@ -278,19 +278,19 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
 
         {!designer && (<>
         <section className="card">
-          <h2>Đi đơn Printify</h2>
+          <h2>Đi đơn{activeF ? ` · ${SUPPLIER_NAME[activeF.supplier] ?? activeF.supplier}` : ""}</h2>
           {activeF ? (
             <dl className="kv">
-              <dt>Đơn Printify</dt>
-              <dd>{activeF.externalId}</dd>
+              <dt>Mã đơn</dt>
+              <dd>{(activeF.raw as { mangoOrderId?: string } | null)?.mangoOrderId ?? activeF.externalId}</dd>
               <dt>Trạng thái</dt>
-              <dd>{PRINTIFY_STATUS_LABEL[activeF.status ?? ""] ?? activeF.status ?? "—"}</dd>
+              <dd>{supplierStatusLabel(activeF.supplier, activeF.status)}</dd>
               {editor && (
                 <>
                   <dt>Giá vốn</dt>
                   <dd>
                     {costTotal === null ? (
-                      <span className="muted">Printify chưa tính xong</span>
+                      <span className="muted">Supplier chưa tính xong</span>
                     ) : (
                       <>
                         <strong>{cents(costTotal)}</strong>{" "}
@@ -336,7 +336,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
           {editor && !activeF && CAN_SUBMIT.includes(order.status) && (
             <SubmitOrderButton orderId={order.id} retry={order.status === "FAILED"} />
           )}
-          {editor && activeF && ["CANCELLED", "ON_HOLD"].includes(order.status) && ["on-hold", "pending", "cost-calculation"].includes(activeF.status ?? "") && (
+          {editor && activeF && ["CANCELLED", "ON_HOLD"].includes(order.status) && ["on-hold", "pending", "cost-calculation", "new_order", "on_hold"].includes(activeF.status ?? "") && (
             <div style={{ marginTop: 10 }}>
               <CancelPrintifyButton fulfillmentId={activeF.id} />
             </div>

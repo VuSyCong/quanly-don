@@ -6,6 +6,7 @@ import { PRE_PRODUCTION, matchOrder } from "./matching";
 import { logActivity } from "./auth";
 import { getPrintifySettings } from "./settings";
 import { cancelOrder } from "./printify";
+import { cancelOrder as cancelMango } from "./mango";
 
 const { orders, fulfillments } = schema;
 const FINAL: OrderStatus[] = ["CANCELLED", "ADDED", "DONE"];
@@ -72,11 +73,16 @@ export async function applyEbayCancel(accountId: string, ebayOrderId: string, st
 /** Huỷ đơn bên Printify (chỉ được khi còn On hold / chưa sản xuất). */
 export async function cancelPrintify(fulfillmentId: string, userId: string) {
   const f = await db.query.fulfillments.findFirst({ where: eq(fulfillments.id, fulfillmentId) });
-  if (!f?.externalId) return { error: "Không có đơn Printify." };
-  const s = await getPrintifySettings();
-  if (!s.shopId) return { error: "Chưa kết nối Printify." };
+  if (!f?.externalId) return { error: "Không có đơn bên supplier." };
   try {
-    await cancelOrder(s.shopId, f.externalId);
+    if (f.supplier === "MANGO") {
+      const ref = (f.raw as { mangoOrderId?: string } | null)?.mangoOrderId ?? f.externalId;
+      await cancelMango(ref, "Khách huỷ đơn trên eBay");
+    } else {
+      const s = await getPrintifySettings();
+      if (!s.shopId) return { error: "Chưa kết nối Printify." };
+      await cancelOrder(s.shopId, f.externalId);
+    }
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -91,5 +97,5 @@ export async function cancelPrintify(fulfillmentId: string, userId: string) {
     }
   }
   await logActivity(userId, "printify_cancel", f.orderId, { printifyOrderId: f.externalId });
-  return { ok: `Đã huỷ đơn Printify ${f.externalId}.` };
+  return { ok: `Đã huỷ đơn ${f.supplier === "MANGO" ? "Mango" : "Printify"} ${f.externalId}.` };
 }

@@ -2,14 +2,16 @@ import { asc } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { DEFAULT_PLACEMENT, sortColors, type Placement } from "@/lib/products";
-import { getPrintifySettings } from "@/lib/settings";
+import { getMangoSettings, getPrintifySettings } from "@/lib/settings";
 import { timeAgo } from "@/lib/format";
 import { resyncVariants, savePlacement, setDefault, toggleActive } from "./actions";
 import { AddProductType } from "./AddProductType";
+import { AddMangoType } from "./AddMangoType";
 
 export default async function ProductTypesPage() {
   await requireUser(["ADMIN", "SUBADMIN"]);
   const s = await getPrintifySettings();
+  const mango = await getMangoSettings();
   const types = await db.query.productTypes.findMany({
     orderBy: [asc(schema.productTypes.name)],
     with: { variants: { columns: { color: true, size: true } } },
@@ -55,7 +57,9 @@ export default async function ProductTypesPage() {
                   </div>
                 </div>
                 <p className="muted" style={{ margin: "6px 0 10px" }}>
-                  Blueprint #{t.blueprintId} {t.blueprintTitle} · Nhà in #{t.providerId} {t.providerTitle}
+                  {t.supplier === "MANGO"
+                    ? `Mango · ${t.blueprintTitle} · ${t.providerTitle} · kho ${t.facility ?? "—"} · ship ${t.shippingMethod ?? "standard"}`
+                    : `Printify · Blueprint #${t.blueprintId} ${t.blueprintTitle} · Nhà in #${t.providerId} ${t.providerTitle}`}
                   {t.variantsSyncedAt ? ` · cập nhật ${timeAgo(t.variantsSyncedAt)}` : ""}
                 </p>
                 <p style={{ margin: "0 0 6px" }}>
@@ -70,6 +74,8 @@ export default async function ProductTypesPage() {
                     Tên
                     <input name="name" defaultValue={t.name} style={{ width: 160 }} />
                   </label>
+                  {t.supplier !== "MANGO" && (
+                    <>
                   <label>
                     Đặt design
                     <select name="mode" defaultValue={p.mode}>
@@ -85,6 +91,8 @@ export default async function ProductTypesPage() {
                     Dịch xuống (%)
                     <input name="offsetY" type="number" defaultValue={p.offsetY} min={-50} max={50} style={{ width: 90 }} />
                   </label>
+                    </>
+                  )}
                   <button className="btn small secondary" style={{ alignSelf: "flex-end" }}>
                     Lưu
                   </button>
@@ -93,10 +101,16 @@ export default async function ProductTypesPage() {
             );
           })}
         </div>
-        <section className="card" style={{ alignSelf: "start" }}>
-          <h2>Thêm loại phôi</h2>
-          {s.token ? <AddProductType /> : <p className="muted">Kết nối Printify trước (Admin → Kết nối Printify).</p>}
-        </section>
+        <div className="form" style={{ alignSelf: "start" }}>
+          <section className="card">
+            <h2>Thêm phôi Printify</h2>
+            {s.token ? <AddProductType /> : <p className="muted">Kết nối Printify trước (Admin → Kết nối Printify).</p>}
+          </section>
+          <section className="card">
+            <h2>Thêm phôi Mango</h2>
+            {mango.token ? <AddMangoType /> : <p className="muted">Kết nối Mango trước (Admin → Kết nối Mango).</p>}
+          </section>
+        </div>
       </div>
     </>
   );
