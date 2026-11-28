@@ -9,5 +9,5 @@ export async function GET(req: Request) {
   const account = await accountFromRequest(req);
   if (!account) return json({ error: "Khoá không đúng hoặc acc đã bị khoá." }, 401);
   await touchAccount(account.id);
-  return json({ account: account.name, seller: account.seller.name });
+  return json({ account: account.name, seller: account.seller.name, ebayUsername: account.ebayUsername });
 }

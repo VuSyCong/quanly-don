@@ -18,8 +18,8 @@ export function CreateAccountForm({ sellers }: { sellers: { id: string; name: st
   return (
     <form action={action} className="form">
       <label>
-        Tên user eBay (đúng như trên Seller Hub)
-        <input name="name" placeholder="ví dụ saja-3029" required />
+        Tên acc (bạn tự đặt)
+        <input name="name" placeholder="ví dụ Acc Mỹ 01" required />
       </label>
       <label>
         Thuộc seller

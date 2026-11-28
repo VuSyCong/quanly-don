@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
-import { accountFromRequest, corsHeaders, json } from "@/lib/extkey";
+import { accountFromRequest, checkPageAccount, corsHeaders, json } from "@/lib/extkey";
 
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: corsHeaders });
@@ -64,9 +64,8 @@ export async function POST(req: Request) {
     return json({ error: "Dữ liệu đơn không hợp lệ.", detail: parsed.error.issues.slice(0, 5) }, 400);
   }
   const { items, pageAccount, raw, ...o } = parsed.data;
-  if (pageAccount && pageAccount.toLowerCase() !== account.name.toLowerCase()) {
-    return json({ error: `Trình duyệt đang đăng nhập ${pageAccount}, nhưng tiện ích cài cho ${account.name}.`, mismatch: true }, 409);
-  }
+  const wrongAcc = await checkPageAccount(account, pageAccount);
+  if (wrongAcc) return json({ error: wrongAcc, mismatch: true }, 409);
 
   const { orders, orderItems, ebayAccounts, activityLogs } = schema;
   const existing = await db.query.orders.findFirst({ where: eq(orders.ebayOrderId, o.ebayOrderId) });

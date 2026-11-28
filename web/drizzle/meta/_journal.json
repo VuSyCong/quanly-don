@@ -8,6 +8,13 @@
       "when": 1795833140741,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795834777469,
+      "tag": "0001_ebay_username",
+      "breakpoints": true
     }
   ]
 }

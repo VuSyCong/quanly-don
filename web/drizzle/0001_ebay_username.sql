@@ -1,0 +1,1 @@
+ALTER TABLE "ebay_accounts" ADD COLUMN "ebay_username" text;

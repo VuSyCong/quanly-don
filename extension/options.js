@@ -21,6 +21,11 @@ $("save").addEventListener("click", async () => {
   await chrome.storage.local.set({ server, key });
   $("key").value = "";
   const r = await new Promise((res) => chrome.runtime.sendMessage({ type: "api", path: "/api/ext/ping" }, res));
-  if (r && r.ok) msg(`Kết nối thành công: acc ${r.data.account}` + (r.data.seller ? ` · seller ${r.data.seller}` : ""), true);
+  if (r && r.ok) msg(
+      `Kết nối thành công: acc ${r.data.account}` +
+        (r.data.seller ? ` · seller ${r.data.seller}` : "") +
+        (r.data.ebayUsername ? ` · eBay ${r.data.ebayUsername}` : " · username eBay sẽ tự nhận khi bạn Get đơn đầu tiên"),
+      true,
+    );
   else msg((r && r.data && r.data.error) || "Không kết nối được.");
 });

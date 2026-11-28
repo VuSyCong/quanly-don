@@ -24,6 +24,24 @@ export async function accountFromRequest(req: Request) {
   return account;
 }
 
+type ExtAccount = NonNullable<Awaited<ReturnType<typeof accountFromRequest>>>;
+
+/**
+ * So username eBay đang đăng nhập trên trình duyệt với acc của khoá.
+ * Lần đầu (chưa có username) thì tự ghi nhận. Trả về câu báo lỗi nếu nhầm acc, ngược lại null.
+ */
+export async function checkPageAccount(account: ExtAccount, pageAccount?: string | null) {
+  const seen = pageAccount?.trim();
+  if (!seen) return null;
+  if (!account.ebayUsername) {
+    await db.update(schema.ebayAccounts).set({ ebayUsername: seen }).where(eq(schema.ebayAccounts.id, account.id));
+    account.ebayUsername = seen;
+    return null;
+  }
+  if (account.ebayUsername.toLowerCase() === seen.toLowerCase()) return null;
+  return `Nhầm acc: trình duyệt đang đăng nhập eBay "${seen}", nhưng key này là của acc "${account.name}" (eBay "${account.ebayUsername}").`;
+}
+
 export async function touchAccount(accountId: string) {
   await db.update(schema.ebayAccounts).set({ lastSeenAt: new Date() }).where(eq(schema.ebayAccounts.id, accountId));
 }

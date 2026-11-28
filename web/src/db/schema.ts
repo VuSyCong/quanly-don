@@ -71,8 +71,10 @@ export const fulfillAssignments = pgTable(
 
 export const ebayAccounts = pgTable("ebay_accounts", {
   id: id(),
-  // Tên user eBay, phải trùng với tên hiển thị trên Seller Hub
+  // Tên do admin tự đặt cho acc
   name: text("name").notNull().unique(),
+  // Username eBay thật, tiện ích tự nhận ở lần dùng đầu tiên rồi dùng để phát hiện nhầm acc
+  ebayUsername: text("ebay_username"),
   note: text("note"),
   sellerId: text("seller_id")
     .notNull()

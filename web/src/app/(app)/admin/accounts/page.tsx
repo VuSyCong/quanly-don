@@ -29,7 +29,7 @@ export default async function AccountsPage() {
     <>
       <header>
         <h1>Seller và acc eBay</h1>
-        <p className="muted">Mỗi acc có một khoá riêng. Seller dán khoá vào tiện ích trên trình duyệt của acc đó.</p>
+        <p className="muted">Mỗi acc có một key riêng, dán vào tiện ích trên trình duyệt của acc đó. Username eBay được tiện ích tự nhận lần đầu dùng; tạo key mới sẽ cho nhận lại.</p>
       </header>
 
       <div className="grid2">
@@ -56,6 +56,9 @@ export default async function AccountsPage() {
                 <tr key={a.id}>
                   <td>
                     <strong>{a.name}</strong>
+                    <div className="muted">
+                      {a.ebayUsername ? `eBay: ${a.ebayUsername}` : "eBay: tự nhận khi Get lần đầu"}
+                    </div>
                     <div className="muted">
                       Khoá ••••{a.keyLast4}
                       {a.note ? ` · ${a.note}` : ""}

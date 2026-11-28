@@ -48,7 +48,7 @@ export async function regenerateKey(_prev: KeyState, formData: FormData): Promis
   const acc = await findAccount(id);
   if (!acc) return { error: "Không tìm thấy acc." };
   const { key, hash, last4 } = generateExtKey();
-  await db.update(ebayAccounts).set({ keyHash: hash, keyLast4: last4 }).where(eq(ebayAccounts.id, id));
+  await db.update(ebayAccounts).set({ keyHash: hash, keyLast4: last4, ebayUsername: null }).where(eq(ebayAccounts.id, id));
   await logActivity(actor.id, "account_regenerate_key", id);
   revalidatePath("/admin/accounts");
   return { key, account: acc.name };
