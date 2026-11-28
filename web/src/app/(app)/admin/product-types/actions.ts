@@ -93,9 +93,16 @@ export async function savePlacement(formData: FormData) {
   const scale = clamp(Number(formData.get("scale")) || 100, 10, 150);
   const offsetY = clamp(Number(formData.get("offsetY")) || 0, -50, 50);
   const name = String(formData.get("name") ?? "").trim();
+  const facility = formData.get("facility");
+  const shippingMethod = formData.get("shippingMethod");
   await db
     .update(productTypes)
-    .set({ placement: { mode, scale, offsetY }, ...(name ? { name } : {}) })
+    .set({
+      placement: { mode, scale, offsetY },
+      ...(name ? { name } : {}),
+      ...(facility !== null ? { facility: String(facility).trim() || null } : {}),
+      ...(shippingMethod !== null ? { shippingMethod: String(shippingMethod) || "standard" } : {}),
+    })
     .where(eq(productTypes.id, id));
   revalidatePath("/admin/product-types");
 }

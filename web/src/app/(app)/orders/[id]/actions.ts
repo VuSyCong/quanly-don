@@ -134,7 +134,7 @@ export async function saveItemOptions(_prev: State, formData: FormData): Promise
   await logActivity(user.id, "item_options", item.orderId, { itemId: item.itemId, productTypeId, color, size });
   revalidatePath(`/orders/${item.orderId}`);
   const v = await resolveVariant(productTypeId, color, size);
-  return v ? { ok: "Đã lưu." } : { error: "Đã lưu, nhưng phôi này không có màu/size đó trên Printify." };
+  return v ? { ok: "Đã lưu." } : { error: "Đã lưu, nhưng phôi đang chọn không có màu/size này — chọn màu trong danh sách gợi ý." };
 }
 
 /** Đi đơn một đơn lên Printify. */

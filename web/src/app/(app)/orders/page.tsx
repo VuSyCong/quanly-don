@@ -6,7 +6,7 @@ import { allowedAccountIds, requireUser } from "@/lib/auth";
 import { STATUS_LABEL, money, timeAgo } from "@/lib/format";
 import { MATCH_LABEL, canEditDesigns, matchScoreLabel } from "@/lib/designs";
 import { CAN_SUBMIT, SUPPLIER_NAME, mergeKey, supplierStatusLabel } from "@/lib/fulfill";
-import { catalogForExtension, resolveVariant } from "@/lib/products";
+import { catalogForExtension, defaultProductTypeId, resolveVariant, typeLabel } from "@/lib/products";
 import { fileUrl } from "@/lib/storage";
 import { colorHex } from "@/lib/colors";
 import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
@@ -128,7 +128,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       offset: (page - 1) * size,
       with: {
         account: { columns: { name: true } },
-        items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true } }, designRequest: true } },
+        items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true, supplier: true } }, designRequest: true } },
         fulfillments: { orderBy: [desc(fulfillments.createdAt)] },
       },
     }),
@@ -217,7 +217,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     const left = o.shipByAt.getTime() - now.getTime();
     return left < 0 ? "late" : left < 86400_000 ? "soon" : "";
   };
-  const cols = 8 + (editor ? 1 : 0);
+  // Cột Tracking chỉ hiện ở các tab đã đi đơn trở đi
+  const showTracking = !["design", "checking", "ready"].includes(tab.key);
+  const cols = 7 + (showTracking ? 1 : 0) + (editor ? 1 : 0);
+  const defaultTypeId = await defaultProductTypeId();
 
   return (
     <>
@@ -285,17 +288,21 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             </option>
           ))}
         </select>
+        <select name="ship" defaultValue={sp.ship ?? ""}>
+          <option value="">Mọi hạn ship</option>
+          <option value="overdue">Quá hạn ship</option>
+          <option value="soon">Hết hạn trong 24 giờ</option>
+        </select>
+        <button className="btn secondary">Lọc</button>
+        <details className="morefilters" open={!!(sp.from || sp.to || sp.prio || sp.sort || sp.size)}>
+          <summary className="btn small secondary">Bộ lọc khác{sp.from || sp.to || sp.prio || sp.sort || sp.size ? " •" : ""}</summary>
+          <div className="panel">
         <label className="inline">
           Get từ <input type="date" name="from" defaultValue={sp.from} />
         </label>
         <label className="inline">
           đến <input type="date" name="to" defaultValue={sp.to} />
         </label>
-        <select name="ship" defaultValue={sp.ship ?? ""}>
-          <option value="">Mọi hạn ship</option>
-          <option value="overdue">Quá hạn ship</option>
-          <option value="soon">Hết hạn trong 24 giờ</option>
-        </select>
         <select name="prio" defaultValue={sp.prio ?? ""}>
           <option value="">Mọi đơn</option>
           <option value="1">Chỉ đơn ưu tiên</option>
@@ -309,7 +316,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           <option value="100">100 / trang</option>
           <option value="200">200 / trang</option>
         </select>
-        <button className="btn secondary">Lọc</button>
+          </div>
+        </details>
         <Link className="btn small secondary" href={`/orders?tab=${tab.key}`} style={{ alignSelf: "center" }}>
           Xoá lọc
         </Link>
@@ -323,11 +331,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         </div>
       )}
 
-      {editor && <BulkBar types={types} />}
-
-      <div className="row" style={{ justifyContent: "flex-end" }}>
-        <ExpandAll />
-      </div>
+      {editor && <BulkBar types={types} tab={tab.key} />}
 
       <section className="tablewrap">
         <table className="orders">
@@ -338,13 +342,15 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   <CheckAll />
                 </th>
               )}
-              <th style={{ width: 28 }} />
+              <th style={{ width: 28 }}>
+                <ExpandAll />
+              </th>
               <th>Design</th>
               <th>Đơn</th>
               <th>Sản phẩm</th>
               <th>Trạng thái</th>
               <th>Hạn ship</th>
-              <th>Tracking</th>
+              {showTracking && <th>Tracking</th>}
               <th>{seesMoney ? "Tiền" : ""}</th>
             </tr>
           </thead>
@@ -403,7 +409,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   <td style={{ maxWidth: 340 }}>
                     <TitleToggle id={o.id} title={first?.title ?? "(không có sản phẩm)"} />
                     <div className="muted">
-                      {[first?.productType?.name, first?.color, first?.size].filter(Boolean).join(" · ") || first?.variation || ""}
+                      {[
+                        first?.productType && first.productType.id !== defaultTypeId ? typeLabel(first.productType) : null,
+                        first?.color,
+                        first?.size,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || first?.variation || ""}
                       {o.items.length > 1 ? ` · +${o.items.length - 1} món` : ""}
                     </div>
                     <div className="row" style={{ gap: 4, marginTop: 2 }}>
@@ -412,19 +424,21 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     </div>
                   </td>
                   <td>
-                    <span className={`badge ${st.tone}`}>{st.text}</span>
-                    {o.holdReason && <div className="muted small">{o.holdReason}</div>}
                     {(() => {
-                      if (!["NEW", "NO_DESIGN", "DESIGNING", "CHECKING"].includes(o.status)) return null;
+                      // Gộp trạng thái đơn + nguồn design thành 1 nhãn
                       const reqs = o.items.map((it) => it.designRequest).filter(Boolean);
-                      if (reqs.length) {
+                      if (reqs.length && ["NO_DESIGN", "DESIGNING", "CHECKING"].includes(o.status)) {
                         const err = reqs.some((r) => r!.error);
-                        const st = reqs[0]!.status ?? "new";
-                        const SHORT: Record<string, string> = { inreview: "Chờ kiểm tra", needfix: "Đang sửa", done: "Xong" };
-                        return <div className={`badge ${err ? "bad" : "blue"} small`} style={{ marginTop: 4 }}>Pink · {err ? "Lỗi" : SHORT[st] ?? "Đang làm"}</div>;
+                        const rs = reqs[0]!.status ?? "new";
+                        if (err) return <span className="badge bad">Pink · lỗi</span>;
+                        if (o.status === "CHECKING" || rs === "inreview") return <span className="badge warn">Pink · chờ kiểm tra</span>;
+                        if (rs === "needfix") return <span className="badge blue">Pink đang sửa</span>;
+                        return <span className="badge blue">Pink đang làm</span>;
                       }
-                      return o.status === "DESIGNING" ? <div className="badge small" style={{ marginTop: 4 }}>Làm tay</div> : null;
+                      if (o.status === "DESIGNING") return <span className="badge blue">Làm tay</span>;
+                      return <span className={`badge ${st.tone}`}>{st.text}</span>;
                     })()}
+                    {o.holdReason && <div className="muted small">{o.holdReason}</div>}
                     {o.ebayCancel === "CANCELED" && f && <div className="badge bad">Còn đơn Printify!</div>}
                   </td>
                   <td className={`ship ${tone}`}>
@@ -432,6 +446,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     {tone === "late" && <div className="small">Quá hạn</div>}
                     {tone === "soon" && <div className="small">Còn dưới 24 giờ</div>}
                   </td>
+                  {showTracking && (
                   <td>
                     {f?.trackingNumber ? (
                       <>
@@ -442,6 +457,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       <span className="muted">—</span>
                     )}
                   </td>
+                  )}
                   <td>
                     {seesMoney && (
                       <>

@@ -14,7 +14,7 @@ import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Com
 import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
 import { colorHex } from "@/lib/colors";
 import { desc } from "drizzle-orm";
-import { catalogForExtension, resolveVariant } from "@/lib/products";
+import { catalogForExtension, resolveVariant, typeLabel } from "@/lib/products";
 import { CAN_SUBMIT, SUPPLIER_NAME, supplierStatusLabel } from "@/lib/fulfill";
 import { timeAgo } from "@/lib/format";
 
@@ -25,7 +25,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     where: eq(schema.orders.id, id),
     with: {
       account: { with: { seller: { columns: { name: true } } } },
-      items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true } }, designRequest: true } },
+      items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true, supplier: true } }, designRequest: true } },
       fulfillments: { orderBy: [desc(schema.fulfillments.createdAt)] },
     },
   });
@@ -175,7 +175,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                   )}
                   <div className="row" style={{ gap: 6 }}>
                     <span className="muted">Đi đơn:</span>
-                    <strong>{it.productType?.name ?? "chưa chọn phôi"}</strong>
+                    <strong>{it.productType ? typeLabel(it.productType) : "chưa chọn phôi"}</strong>
                     <span>· {it.color ?? "chưa có màu"} · {it.size ?? "chưa có size"}</span>
                     {variantOk.get(it.id) ? (
                       <span className="badge good">Phôi có màu/size này</span>

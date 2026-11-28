@@ -1,7 +1,7 @@
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { DEFAULT_PLACEMENT, sortColors, type Placement } from "@/lib/products";
+import { DEFAULT_PLACEMENT, sortColors, typeLabel, type Placement } from "@/lib/products";
 import { getMangoSettings, getPrintifySettings } from "@/lib/settings";
 import { timeAgo } from "@/lib/format";
 import { resyncVariants, savePlacement, setDefault, toggleActive } from "./actions";
@@ -37,7 +37,7 @@ export default async function ProductTypesPage() {
                 <div className="row" style={{ justifyContent: "space-between" }}>
                   <h2 style={{ margin: 0 }}>
                     {t.isDefault ? "★ " : ""}
-                    {t.name} {!t.active && <span className="badge">Đang tắt</span>}
+                    {typeLabel(t)} {!t.active && <span className="badge">Đang tắt</span>}
                   </h2>
                   <div className="row">
                     {!t.isDefault && (
@@ -74,6 +74,24 @@ export default async function ProductTypesPage() {
                     Tên
                     <input name="name" defaultValue={t.name} style={{ width: 160 }} />
                   </label>
+                  {t.supplier === "MANGO" && (
+                    <>
+                      <label>
+                        Kho (facility)
+                        <input name="facility" defaultValue={t.facility ?? ""} placeholder="ví dụ AUTO, TX" style={{ width: 120 }} />
+                      </label>
+                      <label>
+                        Cách ship
+                        <select name="shippingMethod" defaultValue={t.shippingMethod ?? "standard"}>
+                          {["standard", "economy", "priority", "express"].map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </>
+                  )}
                   {t.supplier !== "MANGO" && (
                     <>
                   <label>

@@ -6,88 +6,140 @@ import { bulkAction } from "./bulk";
 
 type Types = { id: string; name: string; colors: string[] }[];
 
-/** Thanh thao tác hàng loạt; các ô chọn trong bảng gắn vào form này bằng thuộc tính form="bulk". */
-export function BulkBar({ types }: { types: Types }) {
+/**
+ * Thanh thao tác hàng loạt: chỉ hiện (nổi ở đáy màn hình) khi đã tick đơn; nút chính đổi theo tab.
+ * Các ô chọn trong bảng gắn vào form này bằng thuộc tính form="bulk".
+ */
+export function BulkBar({ types, tab }: { types: Types; tab: string }) {
   const [state, action, pending] = useActionState(bulkAction, undefined);
   const [n, setN] = useState(0);
   const [typeId, setTypeId] = useState("");
+  const [showResult, setShowResult] = useState(false);
   useEffect(() => {
     const count = () => setN(document.querySelectorAll('input[form="bulk"][name="ids"]:checked').length);
     document.addEventListener("change", count);
     return () => document.removeEventListener("change", count);
   }, []);
+  useEffect(() => {
+    if (state) setShowResult(true);
+  }, [state]);
   const colors = types.find((t) => t.id === typeId)?.colors ?? types.flatMap((t) => t.colors);
   const okN = state?.results?.filter((r) => r.ok).length ?? 0;
+  const clearAll = () => {
+    document.querySelectorAll<HTMLInputElement>('input[form="bulk"]').forEach((c) => (c.checked = false));
+    document.dispatchEvent(new Event("change"));
+  };
+
+  const designTab = tab === "design";
+  const readyTab = tab === "ready" || tab === "failed";
+  const optionsForm = (
+    <>
+      <select name="productTypeId" value={typeId} onChange={(e) => setTypeId(e.target.value)} style={{ height: 32, width: "auto", minWidth: 180 }}>
+        <option value="">Phôi: giữ nguyên</option>
+        {types.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>
+      <input name="color" list="bulk-colors" placeholder="Màu: giữ nguyên" style={{ height: 32, width: 140 }} />
+      <datalist id="bulk-colors">
+        {[...new Set(colors)].map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+      <button className="btn small secondary" name="op" value="options" disabled={pending || !n}>
+        Đổi phôi/màu
+      </button>
+    </>
+  );
 
   return (
-    <div className="bulkbar">
-      <form id="bulk" action={action} className="row">
-        <span className="muted">
+    <>
+      <form id="bulk" action={action} className={`bulkfloat ${n ? "show" : ""}`}>
+        <span>
           Đã chọn <strong>{n}</strong> đơn
         </span>
-        <button className="btn small" name="op" value="submit" disabled={pending || !n}>
-          Đi đơn
-        </button>
-        <label className="inline">
-          <input type="checkbox" name="merge" value="1" defaultChecked /> Gộp đơn cùng acc + cùng địa chỉ
-        </label>
-        <span className="sepv" />
-        <button className="btn small secondary" name="op" value="pink" disabled={pending || !n}>
-          Gửi PinkDesign
-        </button>
-        <button className="btn small secondary" name="op" value="designing" disabled={pending || !n}>
-          Đang làm design
-        </button>
-        <button className="btn small secondary" name="op" value="priority" disabled={pending || !n}>
-          Ưu tiên
-        </button>
-        <button className="btn small secondary" name="op" value="unpriority" disabled={pending || !n}>
-          Bỏ ưu tiên
-        </button>
-        <button className="btn small secondary" name="op" value="hold" disabled={pending || !n}>
-          Tạm giữ
-        </button>
-        <button className="btn small secondary" name="op" value="release" disabled={pending || !n}>
-          Bỏ tạm giữ
+        <button type="button" className="btn small secondary" onClick={clearAll}>
+          Bỏ chọn
         </button>
         <span className="sepv" />
-        <select name="productTypeId" value={typeId} onChange={(e) => setTypeId(e.target.value)} style={{ height: 32 }}>
-          <option value="">Phôi: giữ nguyên</option>
-          {types.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-        <input name="color" list="bulk-colors" placeholder="Màu: giữ nguyên" style={{ height: 32, width: 140 }} />
-        <datalist id="bulk-colors">
-          {[...new Set(colors)].map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
-        <button className="btn small secondary" name="op" value="options" disabled={pending || !n}>
-          Đổi phôi/màu
-        </button>
-        <span className="sepv" />
-        <button className="btn small secondary" formAction="/api/orders/export" formMethod="post" formTarget="_blank" disabled={!n}>
-          Xuất Excel
-        </button>
+        {designTab && (
+          <>
+            <button className="btn small" name="op" value="pink" disabled={pending || !n}>
+              Gửi PinkDesign
+            </button>
+            <button className="btn small secondary" name="op" value="designing" disabled={pending || !n}>
+              Đang làm design
+            </button>
+          </>
+        )}
+        {(readyTab || !designTab) && (
+          <>
+            <button className="btn small" name="op" value="submit" disabled={pending || !n}>
+              Đi đơn
+            </button>
+            <label className="inline small">
+              <input type="checkbox" name="merge" value="1" defaultChecked /> Gộp cùng acc + địa chỉ
+            </label>
+          </>
+        )}
+        {readyTab && optionsForm}
+        <details className="more">
+          <summary className="btn small secondary">⋯ Thêm</summary>
+          <div className="morebox">
+            {!designTab && (
+              <>
+                <button className="btn small secondary" name="op" value="pink" disabled={pending || !n}>
+                  Gửi PinkDesign
+                </button>
+                <button className="btn small secondary" name="op" value="designing" disabled={pending || !n}>
+                  Đang làm design
+                </button>
+              </>
+            )}
+            <button className="btn small secondary" name="op" value="priority" disabled={pending || !n}>
+              Ưu tiên
+            </button>
+            <button className="btn small secondary" name="op" value="unpriority" disabled={pending || !n}>
+              Bỏ ưu tiên
+            </button>
+            <button className="btn small secondary" name="op" value="hold" disabled={pending || !n}>
+              Tạm giữ
+            </button>
+            <button className="btn small secondary" name="op" value="release" disabled={pending || !n}>
+              Bỏ tạm giữ
+            </button>
+            {!readyTab && <div className="row">{optionsForm}</div>}
+            <button className="btn small secondary" formAction="/api/orders/export" formMethod="post" formTarget="_blank" disabled={!n}>
+              Xuất Excel
+            </button>
+          </div>
+        </details>
         {pending && <span className="muted">Đang xử lý…</span>}
       </form>
-      {state?.error && <div className="notice bad">{state.error}</div>}
-      {state?.ok && <div className="notice good">{state.ok}</div>}
-      {state?.results && (
-        <div className={`notice ${okN === state.results.length ? "good" : "warn"}`}>
-          <strong>
-            Thành công {okN}/{state.results.length} đơn.
-          </strong>
-          {state.results.map((r) => (
-            <div key={r.orderId}>
-              <Link href={`/orders/${r.orderId}`}>{r.ebayOrderId}</Link>: {r.message}
-            </div>
-          ))}
+
+      {showResult && state && (state.error || state.ok || state.results) && (
+        <div className={`notice ${state.error ? "bad" : state.results && okN < state.results.length ? "warn" : "good"}`} style={{ position: "relative" }}>
+          <button type="button" className="noticeclose" onClick={() => setShowResult(false)} aria-label="Đóng">
+            ×
+          </button>
+          {state.error}
+          {state.ok}
+          {state.results && (
+            <>
+              <strong>
+                Thành công {okN}/{state.results.length} đơn.
+              </strong>
+              {state.results.map((r) => (
+                <div key={r.orderId}>
+                  <Link href={`/orders/${r.orderId}`}>{r.ebayOrderId}</Link>: {r.message}
+                </div>
+              ))}
+            </>
+          )}
         </div>
       )}
-    </div>
+    </>
   );
 }

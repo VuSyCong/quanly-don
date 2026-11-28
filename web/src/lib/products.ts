@@ -7,6 +7,11 @@ import { normalizeSize } from "./sizes";
 
 const { productTypes, productVariants } = schema;
 
+/** Tên phôi kèm supplier đứng trước: "Mango · G5000", "Printify · G5000-SwiftPOD". */
+export function typeLabel(t: { supplier: string; name: string }) {
+  return `${t.supplier === "MANGO" ? "Mango" : "Printify"} · ${t.name}`;
+}
+
 export type Placement = { mode: "top" | "center"; scale: number; offsetY: number };
 export const DEFAULT_PLACEMENT: Placement = { mode: "top", scale: 100, offsetY: 0 };
 
@@ -69,7 +74,7 @@ export async function catalogForExtension() {
   });
   return types.map((t) => ({
     id: t.id,
-    name: t.supplier === "MANGO" ? `${t.name} · Mango` : t.name,
+    name: typeLabel(t),
     isDefault: t.isDefault,
     colors: sortColors(t.variants.map((v) => v.color)),
     sizes: [...new Set(t.variants.map((v) => v.size))],
@@ -87,7 +92,8 @@ export async function defaultProductTypeId() {
 export async function resolveVariant(productTypeId: string | null, color: string | null, size: string | null) {
   if (!productTypeId || !color || !size) return null;
   const rows = await db.select().from(productVariants).where(eq(productVariants.productTypeId, productTypeId));
-  const c = color.trim().toLowerCase();
+  const norm = (x: string) => x.trim().replace(/\s+/g, " ").toLowerCase();
+  const c = norm(color);
   const s = normalizeSize(size);
-  return rows.find((r) => r.color.toLowerCase() === c && normalizeSize(r.size) === s) ?? null;
+  return rows.find((r) => norm(r.color) === c && normalizeSize(r.size) === s) ?? null;
 }

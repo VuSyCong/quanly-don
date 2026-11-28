@@ -40,7 +40,7 @@ export function ItemOptionsForm({
       <input type="hidden" name="orderItemId" value={orderItemId} />
       <label>
         Phôi
-        <select name="productTypeId" value={typeId} onChange={(e) => setTypeId(e.target.value)} style={{ width: 170 }}>
+        <select name="productTypeId" value={typeId} onChange={(e) => setTypeId(e.target.value)} style={{ width: "auto", minWidth: 200, maxWidth: "100%" }}>
           <option value="">— chưa chọn —</option>
           {types.map((t) => (
             <option key={t.id} value={t.id}>

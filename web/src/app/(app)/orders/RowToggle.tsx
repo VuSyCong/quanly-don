@@ -26,14 +26,15 @@ export function ExpandAll() {
   return (
     <button
       type="button"
-      className="btn small secondary"
+      className="iconbtn"
+      title={open ? "Thu gọn tất cả" : "Mở rộng tất cả"}
       onClick={() => {
         document.querySelectorAll<HTMLTableRowElement>("tr.xrow").forEach((r) => (r.hidden = open));
         document.querySelectorAll<HTMLButtonElement>("button.rowtoggle").forEach((b) => b.classList.toggle("open", !open));
         setOpen(!open);
       }}
     >
-      {open ? "Thu gọn tất cả" : "Mở rộng tất cả"}
+      {open ? "▴" : "▾"}
     </button>
   );
 }
