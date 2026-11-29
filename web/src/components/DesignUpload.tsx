@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "./Toast";
 
 type Props = {
   /** new: tạo design mới · add: thêm file vào design có sẵn */
@@ -70,9 +71,9 @@ export function DesignUpload({ mode, designId, orderItemId, defaultTitle, person
         data = JSON.parse(xhr.responseText);
       } catch {}
       if (xhr.status === 200 && data.ok) {
-        setMsg({
-          ok: mode === "new" ? `Đã lưu design #${data.code}${data.checking ? ", đang chờ kiểm tra" : ""}.` : "Đã thêm file.",
-        });
+        const okText = mode === "new" ? `Đã lưu design #${data.code}${data.checking ? ", đang chờ kiểm tra" : ""}.` : "Đã thêm file.";
+        setMsg({ ok: okText });
+        toast(okText);
         formRef.current?.reset();
         if (mode === "new") {
           setSlots(["FRONT", "BACK"]);

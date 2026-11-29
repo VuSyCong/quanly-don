@@ -1,10 +1,12 @@
 "use client";
 
+import { useActionToast } from "@/components/Toast";
 import { useActionState, useState } from "react";
 import { cancelPrintifyAction, linkDesign, saveItemOptions, sendPinkOne, submitOne } from "./actions";
 
 export function LinkDesignForm({ orderItemId }: { orderItemId: string }) {
   const [state, action, pending] = useActionState(linkDesign, undefined);
+  useActionToast(state);
   return (
     <form action={action} className="row">
       <input type="hidden" name="orderItemId" value={orderItemId} />
@@ -13,7 +15,6 @@ export function LinkDesignForm({ orderItemId }: { orderItemId: string }) {
         Gắn design
       </button>
       {state?.error && <span className="badge bad">{state.error}</span>}
-      {state?.ok && <span className="badge good">{state.ok}</span>}
     </form>
   );
 }
@@ -32,6 +33,7 @@ export function ItemOptionsForm({
   size: string | null;
 }) {
   const [state, action, pending] = useActionState(saveItemOptions, undefined);
+  useActionToast(state);
   const listId = `colors-${orderItemId}`;
   const [typeId, setTypeId] = useState(productTypeId ?? types[0]?.id ?? "");
   const colors = types.find((t) => t.id === typeId)?.colors ?? [];
@@ -66,13 +68,13 @@ export function ItemOptionsForm({
         Lưu
       </button>
       {state?.error && <span className="badge warn">{state.error}</span>}
-      {state?.ok && <span className="badge good">{state.ok}</span>}
     </form>
   );
 }
 
 export function SubmitOrderButton({ orderId, retry }: { orderId: string; retry?: boolean }) {
   const [state, action, pending] = useActionState(submitOne, undefined);
+  useActionToast(state);
   return (
     <form action={action} className="form" style={{ gap: 8 }}>
       <input type="hidden" name="orderId" value={orderId} />
@@ -80,13 +82,13 @@ export function SubmitOrderButton({ orderId, retry }: { orderId: string; retry?:
         {pending ? "Đang đi đơn…" : retry ? "Đi đơn lại" : "Đi đơn"}
       </button>
       {state?.error && <div className="notice bad">{state.error}</div>}
-      {state?.ok && <div className="notice good">{state.ok}</div>}
     </form>
   );
 }
 
 export function CancelPrintifyButton({ fulfillmentId }: { fulfillmentId: string }) {
   const [state, action, pending] = useActionState(cancelPrintifyAction, undefined);
+  useActionToast(state);
   return (
     <form action={action} className="row">
       <input type="hidden" name="fulfillmentId" value={fulfillmentId} />
@@ -94,13 +96,13 @@ export function CancelPrintifyButton({ fulfillmentId }: { fulfillmentId: string 
         {pending ? "Đang huỷ…" : "Huỷ đơn bên supplier"}
       </button>
       {state?.error && <span className="badge bad">{state.error}</span>}
-      {state?.ok && <span className="badge good">{state.ok}</span>}
     </form>
   );
 }
 
 export function SendPinkButton({ orderId }: { orderId: string }) {
   const [state, action, pending] = useActionState(sendPinkOne, undefined);
+  useActionToast(state);
   return (
     <form action={action} className="row">
       <input type="hidden" name="orderId" value={orderId} />
@@ -108,7 +110,6 @@ export function SendPinkButton({ orderId }: { orderId: string }) {
         {pending ? "Đang gửi…" : "Gửi PinkDesign"}
       </button>
       {state?.error && <span className="badge bad">{state.error}</span>}
-      {state?.ok && <span className="badge good">{state.ok}</span>}
     </form>
   );
 }

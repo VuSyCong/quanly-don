@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { and, asc, count, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
@@ -5,7 +6,8 @@ import { moveAccount, toggleAccount } from "./actions";
 import { CreateAccountForm, RegenerateKeyForm } from "./forms";
 import { timeAgo } from "@/lib/format";
 
-export default async function AccountsPage() {
+export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ locked?: string }> }) {
+  const showLocked = (await searchParams).locked === "1";
   await requireUser(["ADMIN", "SUBADMIN"]);
   const { ebayAccounts, users, orders } = schema;
   const [accountRows, sellers, orderCounts] = await Promise.all([
@@ -21,7 +23,9 @@ export default async function AccountsPage() {
     db.select({ accountId: orders.accountId, n: count() }).from(orders).groupBy(orders.accountId),
   ]);
   const countBy = new Map(orderCounts.map((c) => [c.accountId, c.n]));
+  const lockedCount = accountRows.filter((a) => !a.active).length;
   const accounts = accountRows
+    .filter((a) => showLocked || a.active)
     .map((a) => ({ ...a, orderCount: countBy.get(a.id) ?? 0 }))
     .sort((a, b) => a.seller.name.localeCompare(b.seller.name) || a.name.localeCompare(b.name));
 
@@ -32,6 +36,13 @@ export default async function AccountsPage() {
         <p className="muted">Mỗi acc có một key riêng, dán vào tiện ích trên trình duyệt của acc đó. Username eBay được tiện ích tự nhận lần đầu dùng; tạo key mới sẽ cho nhận lại.</p>
       </header>
 
+      {lockedCount > 0 && (
+        <div className="row">
+          <Link className="btn small secondary" href={showLocked ? "/admin/accounts" : "/admin/accounts?locked=1"}>
+            {showLocked ? "Ẩn acc đã khoá" : `Xem cả acc đã khoá (${lockedCount})`}
+          </Link>
+        </div>
+      )}
       <div className="grid2">
         <section className="tablewrap">
           <table>

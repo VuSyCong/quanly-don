@@ -13,6 +13,7 @@ import { colorHex } from "@/lib/colors";
 import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
 import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
 import { BulkBar } from "./BulkBar";
+import { DensityToggle } from "@/components/Density";
 import { CheckAll, ExpandAll, RowToggle, TitleToggle } from "./RowToggle";
 import { SyncNowButton } from "../admin/printify/forms";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne } from "./[id]/actions";
@@ -34,6 +35,16 @@ const TABS: { key: string; label: string; statuses: OrderStatus[] | null; alert?
   { key: "cancelled", label: "Huỷ", statuses: ["CANCELLED"] },
 ];
 const DESIGNER_TABS = ["design", "checking"];
+// Lời nhắn khi tab trống
+const EMPTY_TEXT: Record<string, [string, string]> = {
+  all: ["Chưa có đơn nào", "Mở trang đơn trên eBay và bấm Get đơn bằng tiện ích để đưa đơn về đây."],
+  design: ["Không còn đơn nào cần design", "Mọi đơn đều đã có design hoặc đang được làm."],
+  checking: ["Không có design nào chờ kiểm tra", "Design mới từ designer hoặc PinkDesign sẽ hiện ở đây."],
+  ready: ["Không còn đơn nào cần đi", "Tất cả đơn đủ điều kiện đã được gửi sang supplier."],
+  tracked: ["Không còn đơn nào cần add tracking", "Đơn có tracking từ supplier sẽ hiện ở đây để add lên eBay."],
+  hold: ["Không có đơn tạm giữ", "Đơn khách xin huỷ hoặc bị giữ lại sẽ hiện ở đây."],
+  failed: ["Không có đơn lỗi", "Đơn gửi supplier bị lỗi sẽ hiện ở đây."],
+};
 const SHIPPED: OrderStatus[] = ["TRACKED", "ADDED", "DONE", "CANCELLED"];
 const MERGEABLE: OrderStatus[] = ["NEW", "NO_DESIGN", "DESIGNING", "CHECKING", "READY", "FAILED"];
 
@@ -254,6 +265,9 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             </Link>
           );
         })}
+        <span style={{ marginLeft: "auto", alignSelf: "center", paddingBottom: 4 }}>
+          <DensityToggle />
+        </span>
       </nav>
 
       {tab.key === "design" && (
@@ -358,8 +372,28 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={cols} className="muted">
-                  Không có đơn nào.
+                <td colSpan={cols}>
+                  <div className="emptystate">
+                    <div className="emptyic">
+                      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        {sp.q ? (
+                          <>
+                            <circle cx="11" cy="11" r="7" />
+                            <path d="M21 21l-4-4" />
+                          </>
+                        ) : (
+                          <path d="M5 12l5 5L20 7" />
+                        )}
+                      </svg>
+                    </div>
+                    <h3>{sp.q ? "Không tìm thấy đơn nào" : EMPTY_TEXT[tab.key]?.[0] ?? "Không có đơn nào"}</h3>
+                    <p>{sp.q ? "Thử tìm bằng mã đơn đầy đủ, số tracking hoặc Item ID." : EMPTY_TEXT[tab.key]?.[1] ?? "Thử đổi bộ lọc hoặc chọn tab khác."}</p>
+                    {(sp.q || tab.key !== "all") && (
+                      <Link className="btn small secondary" href="/orders">
+                        Xem tất cả đơn
+                      </Link>
+                    )}
+                  </div>
                 </td>
               </tr>
             )}
@@ -373,7 +407,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               const tone = shipTone(o);
               const merge = mergeCount.get(o.id);
               return [
-                <tr key={o.id} className={o.priority ? "prio" : ""}>
+                <tr key={o.id} className={`${o.priority ? "prio" : ""} ${tone === "late" || tone === "soon" ? "late" : ""}`}>
                   {editor && (
                     <td>
                       <input type="checkbox" name="ids" value={o.id} form="bulk" style={{ height: 16, width: 16 }} aria-label={`Chọn đơn ${o.ebayOrderId}`} />

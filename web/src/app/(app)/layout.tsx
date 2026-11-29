@@ -6,6 +6,9 @@ import { count, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { Sidebar, type NavItem } from "@/components/Sidebar";
 import { logout } from "../login/actions";
+import { Topbar } from "@/components/Topbar";
+import { Toaster } from "@/components/Toast";
+import { loadAlerts } from "@/lib/alerts";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
@@ -35,12 +38,16 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     }
   }
 
+  const alerts = await loadAlerts(user);
   // Cảnh báo ổ đĩa gần đầy cho admin
   const disk = admin ? await (await import("@/lib/filecache")).diskUsage() : null;
 
   return (
     <div className="shell">
       <Sidebar items={items} who={`${ROLE_LABEL[user.role]} · ${user.name}`} admin={admin} logoutAction={logout} />
+      <div className="navscrim" aria-hidden="true" />
+      <div className="content">
+      <Topbar name={user.name} role={ROLE_LABEL[user.role]} alerts={alerts} canSearch logoutAction={logout} />
       <main className="main">
         {disk && disk.pct >= 80 && (
           <div className="notice bad">
@@ -49,6 +56,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         )}
         {children}
       </main>
+      </div>
+      <Toaster />
     </div>
   );
 }

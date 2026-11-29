@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ROLE_LABEL } from "@/lib/format";
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -6,13 +7,16 @@ import { saveAssignments, toggleActive } from "./actions";
 import { CreateUserForm, ResetPasswordForm } from "./forms";
 
 
-export default async function UsersPage() {
+export default async function UsersPage({ searchParams }: { searchParams: Promise<{ locked?: string }> }) {
+  const showLocked = (await searchParams).locked === "1";
   const me = await requireUser(["ADMIN", "SUBADMIN"]);
   const users = await db.query.users.findMany({
     orderBy: [asc(schema.users.role), asc(schema.users.name)],
     with: { fulfillAssigned: true, accounts: { columns: { id: true } } },
   });
   const sellers = users.filter((u) => u.role === "SELLER");
+  const lockedCount = users.filter((u) => !u.active).length;
+  const shown = showLocked ? users : users.filter((u) => u.active);
 
   return (
     <>
@@ -21,6 +25,13 @@ export default async function UsersPage() {
         <p className="muted">Tạo tài khoản, khoá tài khoản, và phân công seller cho người fulfill.</p>
       </header>
 
+      {lockedCount > 0 && (
+        <div className="row">
+          <Link className="btn small secondary" href={showLocked ? "/admin/users" : "/admin/users?locked=1"}>
+            {showLocked ? "Ẩn người dùng đã khoá" : `Xem cả người dùng đã khoá (${lockedCount})`}
+          </Link>
+        </div>
+      )}
       <div className="grid2">
         <section className="tablewrap">
           <table>
@@ -34,7 +45,7 @@ export default async function UsersPage() {
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => (
+              {shown.map((u) => (
                 <tr key={u.id}>
                   <td>
                     <strong>{u.name}</strong>

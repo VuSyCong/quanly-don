@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { bulkAction } from "./bulk";
+import { toast } from "@/components/Toast";
 
 type Types = { id: string; name: string; colors: string[] }[];
 
@@ -21,7 +22,14 @@ export function BulkBar({ types, tab }: { types: Types; tab: string }) {
     return () => document.removeEventListener("change", count);
   }, []);
   useEffect(() => {
-    if (state) setShowResult(true);
+    if (!state) return;
+    const res = state.results;
+    const good = res?.filter((r) => r.ok).length ?? 0;
+    if (state.error) toast(state.error, "bad");
+    else if (res) toast(`Thành công ${good}/${res.length} đơn`, good < res.length ? "bad" : "good");
+    else if (state.ok) toast(state.ok, "good");
+    // Chỉ giữ khung chi tiết khi có đơn lỗi cần xem
+    setShowResult(!!res && good < res.length);
   }, [state]);
   const colors = types.find((t) => t.id === typeId)?.colors ?? types.flatMap((t) => t.colors);
   const okN = state?.results?.filter((r) => r.ok).length ?? 0;

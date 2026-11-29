@@ -46,13 +46,13 @@ export function DailyChart({ days }: { days: Day[] }) {
         <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Doanh thu và lợi nhuận theo ngày" onPointerLeave={() => setHover(null)}>
           {ticks.map((t, i) => (
             <g key={i}>
-              <line x1={padL} x2={W} y1={y(t)} y2={y(t)} stroke="#e6e8ec" strokeWidth={1} />
-              <text x={padL - 8} y={y(t) + 4} textAnchor="end" fontSize={11} fill="#6b7280">
+              <line x1={padL} x2={W} y1={y(t)} y2={y(t)} style={{ stroke: "var(--line)" }} strokeWidth={1} />
+              <text x={padL - 8} y={y(t) + 4} textAnchor="end" fontSize={11} style={{ fill: "var(--muted)" }}>
                 {usd(t)}
               </text>
             </g>
           ))}
-          <line x1={padL} x2={W} y1={y(0)} y2={y(0)} stroke="#c3c7cf" strokeWidth={1} />
+          <line x1={padL} x2={W} y1={y(0)} y2={y(0)} style={{ stroke: "var(--input-line)" }} strokeWidth={1} />
           {days.map((d, i) => {
             const cx = padL + slot * i + slot / 2;
             const bar = (v: number, x: number, color: string) => {
@@ -65,7 +65,7 @@ export function DailyChart({ days }: { days: Day[] }) {
                 {bar(d.earnings, cx - bw - 1, C_REV)}
                 {bar(d.profit, cx + 1, C_PROFIT)}
                 {i % labelEvery === 0 && (
-                  <text x={cx} y={H - 6} textAnchor="middle" fontSize={11} fill="#6b7280">
+                  <text x={cx} y={H - 6} textAnchor="middle" fontSize={11} style={{ fill: "var(--muted)" }}>
                     {d.day.slice(8)}/{d.day.slice(5, 7)}
                   </text>
                 )}

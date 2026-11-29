@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { LogoMark } from "./Logo";
 
 export type NavItem = { href: string; match: string; label: string; icon: keyof typeof ICONS; count?: number; groupStart?: boolean };
 
@@ -75,6 +76,17 @@ export function Sidebar({
   useEffect(() => {
     document.documentElement.classList.toggle("nav-pinned", pinned);
   }, [pinned]);
+  // Điện thoại: đổi trang hoặc bấm ra ngoài thì đóng menu
+  useEffect(() => {
+    document.documentElement.classList.remove("nav-open");
+  }, [path]);
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if ((e.target as HTMLElement).classList?.contains("navscrim")) document.documentElement.classList.remove("nav-open");
+    };
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, []);
   const toggle = () => {
     const v = !pinned;
     setPinned(v);
@@ -87,14 +99,13 @@ export function Sidebar({
     <nav className={`nav ${admin ? "admin" : ""} ${pinned ? "pinned" : ""}`} aria-label="Menu chính">
       <div className="navtop">
         <span className="brand">
-          <span className="logo">Q</span>
-          <span className="lbl">Quản lý đơn eBay</span>
+          <span className="logo"><LogoMark size={34} badge={false} /></span>
+          <span className="lbl">EcomOps</span>
         </span>
         <button type="button" className="pinbtn" onClick={toggle} title={pinned ? "Bỏ ghim (menu tự thu gọn)" : "Ghim menu mở"}>
           <Icon name={pinned ? "pin" : "unpin"} />
         </button>
       </div>
-      <span className="who lbl">{who}</span>
       {items.map((it) => (
         <div key={it.href}>
           {it.groupStart && <span className="sep" />}
@@ -109,7 +120,7 @@ export function Sidebar({
         </div>
       ))}
       <form action={logoutAction} className="navout">
-        <button type="submit" title="Đăng xuất">
+        <button type="submit" title={`Đăng xuất (${who})`}>
           <span className="ico">
             <Icon name="logout" />
           </span>

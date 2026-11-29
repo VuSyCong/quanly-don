@@ -1,0 +1,42 @@
+// Thông báo cho chuông trên thanh trên cùng: việc cần chú ý theo vai trò.
+import { and, count, eq, gte, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
+import { db, schema } from "./db";
+import { allowedAccountIds } from "./auth";
+import { canEditDesigns } from "./designs";
+import type { Role } from "@/db/schema";
+
+export type Alert = { key: string; text: string; n: number; href: string; tone: "bad" | "warn" | "blue" };
+
+const NOT_SHIPPED = sql`${schema.orders.status} not in ('TRACKED','ADDED','DONE','CANCELLED')`;
+
+export async function loadAlerts(user: { id: string; role: Role }): Promise<Alert[]> {
+  const { orders, designs } = schema;
+  const allowed = await allowedAccountIds(user);
+  const scope: SQL[] = allowed ? [allowed.length ? inArray(orders.accountId, allowed) : sql`false`] : [];
+  const n = async (...c: SQL[]) => (await db.select({ n: count() }).from(orders).where(and(...scope, ...c)))[0].n;
+  const now = new Date();
+  const designer = user.role === "DESIGNER";
+  const out: Alert[] = [];
+  if (designer) {
+    const need = await n(inArray(orders.status, ["NO_DESIGN", "DESIGNING"]));
+    if (need) out.push({ key: "design", text: "đơn cần làm design", n: need, href: "/orders?tab=design", tone: "warn" });
+  } else {
+    const [overdue, soon, hold, failed, tracked] = await Promise.all([
+      n(isNotNull(orders.shipByAt), lt(orders.shipByAt, now), NOT_SHIPPED),
+      n(gte(orders.shipByAt, now), lt(orders.shipByAt, new Date(now.getTime() + 86400_000)), NOT_SHIPPED),
+      n(eq(orders.status, "ON_HOLD")),
+      n(eq(orders.status, "FAILED")),
+      n(eq(orders.status, "TRACKED")),
+    ]);
+    if (overdue) out.push({ key: "overdue", text: "đơn đã quá hạn ship", n: overdue, href: "/orders?ship=overdue", tone: "bad" });
+    if (soon) out.push({ key: "soon", text: "đơn hết hạn ship trong 24 giờ", n: soon, href: "/orders?ship=soon", tone: "warn" });
+    if (failed) out.push({ key: "failed", text: "đơn lỗi khi gửi supplier", n: failed, href: "/orders?tab=failed", tone: "bad" });
+    if (hold) out.push({ key: "hold", text: "đơn tạm giữ (khách xin huỷ…)", n: hold, href: "/orders?tab=hold", tone: "warn" });
+    if (tracked) out.push({ key: "tracked", text: "đơn có tracking, chưa add lên eBay", n: tracked, href: "/orders?tab=tracked", tone: "blue" });
+  }
+  if (canEditDesigns(user.role)) {
+    const [{ c }] = await db.select({ c: count() }).from(designs).where(eq(designs.status, "CHECKING"));
+    if (c) out.push({ key: "checking", text: "design chờ kiểm tra", n: c, href: "/designs?tab=CHECKING", tone: "warn" });
+  }
+  return out;
+}
