@@ -486,23 +486,30 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   </td>
                   <td style={{ maxWidth: 340 }}>
                     <TitleToggle id={o.id} title={first?.title ?? "(không có sản phẩm)"} />
-                    <div className="muted">
-                      {[
-                        first?.productType && first.productType.id !== defaultTypeId ? typeLabel(first.productType) : null,
-                        first?.color,
-                        first?.size,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ") || first?.variation || ""}
-                      {o.items.length > 1 ? ` · +${o.items.length - 1} món` : ""}
-                    </div>
-                    <div className="row" style={{ gap: 4, marginTop: 2 }}>
+                    <div className="tchips">
+                      {first?.productType && first.productType.id !== defaultTypeId && <span className="tchip pt">{typeLabel(first.productType)}</span>}
+                      {first?.color &&
+                        (() => {
+                          const hex = colorHex(first.color);
+                          return (
+                            <span
+                              className="tchip"
+                              style={hex ? { background: hex, color: inkOn(hex), borderColor: hex.toLowerCase() === "#ffffff" ? "var(--input-line)" : hex } : undefined}
+                            >
+                              {first.color}
+                            </span>
+                          );
+                        })()}
+                      {first?.size && <span className="tchip">{first.size}</span>}
+                      {!first?.color && !first?.size && first?.variation && <span className="muted small">{first.variation}</span>}
+                      {first && first.quantity > 1 && <b className="small">×{first.quantity}</b>}
+                      {o.items.length > 1 && <span className="muted small">+{o.items.length - 1} món</span>}
                       {o.personalized && <span className="badge blue">Cá nhân hoá</span>}
                       {merge && <span className="badge warn">Gộp được với {merge} đơn</span>}
                     </div>
                   </td>
                   <td>
-                    {statusBadge(o)}
+                    {statusBadge(o, true)}
                     {o.holdReason && <div className="muted small">{o.holdReason}</div>}
                     {(() => {
                       const rs = o.fulfillments.filter((x) => x.kind !== "ORIGINAL" && x.externalId);
