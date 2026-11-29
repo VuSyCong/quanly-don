@@ -382,7 +382,6 @@ table.orders tr.late { background: color-mix(in srgb, var(--bad-bg) 55%, transpa
   .tbgrow { display: none; }
   .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .tabs a { white-space: nowrap; }
-  .seg.density { display: none; }
   table.orders { min-width: 860px; }
   .tbwho { display: none; }
   .main { padding: 16px 12px; }
@@ -410,3 +409,47 @@ td { font-variant-numeric: tabular-nums; }
 .shiplist { display: flex; flex-direction: column; gap: 10px; }
 .shipcard { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .shipcard .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* Trang đơn: chế độ Thẻ */
+table.orders.cards thead { display: none; }
+table.orders.cards, .tablewrap:has(table.orders.cards) { background: transparent; border: 0; }
+table.orders.cards td { border-top: 0; padding: 0 0 14px; }
+table.orders.cards tr.late { background: transparent; }
+table.orders.cards tr.xrow > td { padding: 0 0 14px; background: transparent; }
+table.orders.cards tr.xrow > td > .xgrid { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: -10px; }
+.ocard { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; font-size: 15px; }
+.ocard.late .ochead { box-shadow: inset 4px 0 0 #d92d20; }
+.ochead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px; background: var(--surface-2); border-bottom: 1px solid var(--line-2); }
+.oclbl { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .04em; }
+a.ocid { font-size: 16px; font-weight: 800; color: var(--accent); text-decoration: none; letter-spacing: .01em; }
+a.ocid:hover { text-decoration: underline; }
+.ocacc { font-size: 13px; font-weight: 600; color: var(--ink-2); background: var(--subtle); border-radius: 999px; padding: 3px 10px; }
+.ocship { font-size: 13px; font-weight: 600; color: var(--muted); }
+.ocship.late { color: var(--bad); font-weight: 800; }
+.ocship.soon { color: var(--warn); font-weight: 800; }
+.ocmoney { font-size: 13px; color: var(--muted); }
+.ocmoney b { color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+.ocitem { display: flex; align-items: center; gap: 18px; padding: 14px 16px; flex-wrap: wrap; }
+.ocitem + .ocitem { border-top: 1px dashed var(--line); }
+.ocimgs { display: flex; gap: 10px; flex: none; }
+.ocimg { width: 112px; height: 112px; border-radius: 10px; object-fit: cover; background: var(--subtle); display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+.ocimg.design { background: repeating-conic-gradient(var(--check1) 0% 25%, var(--check2) 0% 50%) 50% / 14px 14px; border: 1px solid var(--line); text-align: center; }
+.ocimg.design img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.ocpos { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 800; color: var(--accent-ink); background: var(--accent-bg); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.ocbody { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.octitle { font-size: 17px; font-weight: 700; line-height: 1.3; }
+.occhips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
+.occhip { font-size: 12.5px; font-weight: 800; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--input-line); background: var(--surface); text-transform: uppercase; letter-spacing: .03em; }
+.occhip.pt { background: var(--accent-bg); color: var(--accent-ink); border-color: transparent; text-transform: none; letter-spacing: 0; font-weight: 700; }
+.ocside { width: 230px; flex: none; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; text-align: right; }
+.badge.solid { color: #fff; border-color: transparent; text-transform: uppercase; letter-spacing: .03em; font-weight: 800; padding: 5px 11px; border-radius: 7px; }
+.badge.solid.good { background: #067647; }
+.badge.solid.warn { background: #b54708; }
+.badge.solid.bad { background: #c0392b; }
+.badge.solid.blue { background: #2457d6; }
+.badge.solid:not(.good):not(.warn):not(.bad):not(.blue) { background: #5b6270; }
+@media (max-width: 760px) {
+  table.orders.cards { min-width: 0; }
+  .ocimg { width: 88px; height: 88px; }
+  .ocside { width: 100%; align-items: flex-start; text-align: left; }
+}

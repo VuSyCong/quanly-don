@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { originalUrl } from "@/lib/filecache";
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -37,6 +38,14 @@ const TABS: { key: string; label: string; statuses: OrderStatus[] | null; alert?
   { key: "reship", label: "Đi lại", statuses: null },
 ];
 const DESIGNER_TABS = ["design", "checking"];
+// Ảnh eBay cỡ lớn cho chế độ Thẻ
+const bigEbay = (url: string) => url.replace(/s-l\d+(\.\w+)/, "s-l500$1");
+// Chữ trắng hay đen trên nền màu áo
+function inkOn(hex: string) {
+  const n = parseInt(hex.replace("#", "").padEnd(6, "0").slice(0, 6), 16);
+  const l = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return l > 0.6 ? "#16181d" : "#fff";
+}
 // Lời nhắn khi tab trống
 const EMPTY_TEXT: Record<string, [string, string]> = {
   all: ["Chưa có đơn nào", "Mở trang đơn trên eBay và bấm Get đơn bằng tiện ích để đưa đơn về đây."],
@@ -67,6 +76,7 @@ type SP = {
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<SP> }) {
   const user = await requireUser();
   const sp = await searchParams;
+  const cardView = (await cookies()).get("qld-view")?.value === "cards";
   const designer = user.role === "DESIGNER";
   const editor = canEditDesigns(user.role);
   const seesMoney = user.role !== "DESIGNER";
@@ -245,6 +255,22 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     const left = o.shipByAt.getTime() - now.getTime();
     return left < 0 ? "late" : left < 86400_000 ? "soon" : "";
   };
+  // Gộp trạng thái đơn + nguồn design thành 1 nhãn (solid = tô đặc, dùng ở chế độ Thẻ)
+  const statusBadge = (o: (typeof rows)[number], solid = false) => {
+    const b = (tone: string, text: string) => <span className={`badge ${tone}${solid ? " solid" : ""}`}>{text}</span>;
+    const reqs = o.items.map((it) => it.designRequest).filter(Boolean);
+    if (reqs.length && ["NO_DESIGN", "DESIGNING", "CHECKING"].includes(o.status)) {
+      const err = reqs.some((r) => r!.error);
+      const rs = reqs[0]!.status ?? "new";
+      if (err) return b("bad", "Pink · lỗi");
+      if (o.status === "CHECKING" || rs === "inreview") return b("warn", "Pink · chờ kiểm tra");
+      if (rs === "needfix") return b("blue", "Pink đang sửa");
+      return b("blue", "Pink đang làm");
+    }
+    if (o.status === "DESIGNING") return b("blue", "Làm tay");
+    const st = STATUS_LABEL[o.status];
+    return b(st.tone, st.text);
+  };
   // Cột Tracking chỉ hiện ở các tab đã đi đơn trở đi
   const showTracking = !["design", "checking", "ready"].includes(tab.key);
   const cols = 7 + (showTracking ? 1 : 0) + (editor ? 1 : 0);
@@ -282,7 +308,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           );
         })}
         <span style={{ marginLeft: "auto", alignSelf: "center", paddingBottom: 4 }}>
-          <DensityToggle />
+          <DensityToggle cards={cardView} />
         </span>
       </nav>
 
@@ -365,7 +391,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       {editor && <BulkBar types={types} tab={tab.key} />}
 
       <section className="tablewrap">
-        <table className="orders">
+        <table className={`orders${cardView ? " cards" : ""}`}>
           <thead>
             <tr>
               {editor && (
@@ -422,7 +448,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               const cost = f && f.costProduction !== null ? (f.costProduction ?? 0) + (f.costShipping ?? 0) + (f.costTax ?? 0) : null;
               const tone = shipTone(o);
               const merge = mergeCount.get(o.id);
-              return [
+              const parts = [
                 <tr key={o.id} className={`${o.priority ? "prio" : ""} ${tone === "late" || tone === "soon" ? "late" : ""}`}>
                   {editor && (
                     <td>
@@ -439,11 +465,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                           // eslint-disable-next-line @next/next/no-img-element
                           <img className="thumb design" src={fileUrl(front.previewPath)} alt="" />
                         ) : first.imageUrl ? (
-                          <span className="nodesign">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img className="thumb" src={first.imageUrl} alt="" />
-                            <span className="nodesigntag">Chưa design</span>
-                          </span>
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img className="thumb faded" src={first.imageUrl} alt="" title="Chưa có design" />
                         ) : (
                           <span className="thumb" />
                         )}
@@ -479,20 +502,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     </div>
                   </td>
                   <td>
-                    {(() => {
-                      // Gộp trạng thái đơn + nguồn design thành 1 nhãn
-                      const reqs = o.items.map((it) => it.designRequest).filter(Boolean);
-                      if (reqs.length && ["NO_DESIGN", "DESIGNING", "CHECKING"].includes(o.status)) {
-                        const err = reqs.some((r) => r!.error);
-                        const rs = reqs[0]!.status ?? "new";
-                        if (err) return <span className="badge bad">Pink · lỗi</span>;
-                        if (o.status === "CHECKING" || rs === "inreview") return <span className="badge warn">Pink · chờ kiểm tra</span>;
-                        if (rs === "needfix") return <span className="badge blue">Pink đang sửa</span>;
-                        return <span className="badge blue">Pink đang làm</span>;
-                      }
-                      if (o.status === "DESIGNING") return <span className="badge blue">Làm tay</span>;
-                      return <span className={`badge ${st.tone}`}>{st.text}</span>;
-                    })()}
+                    {statusBadge(o)}
                     {o.holdReason && <div className="muted small">{o.holdReason}</div>}
                     {(() => {
                       const rs = o.fulfillments.filter((x) => x.kind !== "ORIGINAL" && x.externalId);
@@ -712,6 +722,114 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   </td>
                 </tr>,
               ];
+              if (cardView) {
+                const rs = o.fulfillments.filter((x) => x.kind !== "ORIGINAL" && x.externalId);
+                parts[0] = (
+                  <tr key={o.id} className="cardrow">
+                    <td colSpan={cols}>
+                      <article className={`ocard ${tone === "late" || tone === "soon" ? "late" : ""} ${o.priority ? "prio" : ""}`}>
+                        <div className="ochead">
+                          {editor && <input type="checkbox" name="ids" value={o.id} form="bulk" style={{ height: 16, width: 16 }} aria-label={`Chọn đơn ${o.ebayOrderId}`} />}
+                          <RowToggle id={o.id} />
+                          <span className="oclbl">ĐƠN</span>
+                          <span className="copywrap">
+                            <Link href={`/orders/${o.id}`} className="ocid">
+                              {o.ebayOrderId}
+                            </Link>
+                            <CopyIcon text={o.ebayOrderId} title="Copy mã đơn" />
+                          </span>
+                          <span className="ocacc">{o.account.name}</span>
+                          {o.priority && <span className="badge bad">Ưu tiên</span>}
+                          {o.shipBy && (
+                            <span className={`ocship ${tone}`}>
+                              Hạn {o.shipBy}
+                              {tone === "late" ? " · quá hạn" : tone === "soon" ? " · dưới 24 giờ" : ""}
+                            </span>
+                          )}
+                          <span style={{ flex: 1 }} />
+                          {seesMoney && (
+                            <span className="ocmoney">
+                              Earnings <b>{money(o.earnings, o.currency)}</b>
+                            </span>
+                          )}
+                          {editor && cost !== null && (
+                            <span className="ocmoney">
+                              Vốn <b>{cents(cost)}</b>
+                            </span>
+                          )}
+                          {statusBadge(o, true)}
+                        </div>
+                        {o.items.map((it, idx) => {
+                          const df = it.design?.files.find((x) => x.position === "FRONT") ?? it.design?.files[0];
+                          const hex = colorHex(it.color);
+                          return (
+                            <div key={it.id} className="ocitem">
+                              <div className="ocimgs">
+                                <CompareTrigger k={it.id}>
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  {it.imageUrl ? <img className="ocimg" src={bigEbay(it.imageUrl)} alt="" /> : <span className="ocimg" />}
+                                </CompareTrigger>
+                                <CompareTrigger k={it.id}>
+                                  <span className="ocimg design">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    {df?.previewPath ? <img src={fileUrl(df.previewPath)} alt="" /> : <span className="muted small">Chưa có design</span>}
+                                    {it.design && it.design.files.length > 0 && <span className="ocpos">{positionsLabel(it.design.files)}</span>}
+                                  </span>
+                                </CompareTrigger>
+                              </div>
+                              <div className="ocbody">
+                                <div className="octitle">{it.title}</div>
+                                <div className="muted small">
+                                  Item {it.itemId}
+                                  {it.design ? ` · Design #${it.design.code} ${it.design.title}` : ""}
+                                </div>
+                                <div className="occhips">
+                                  {it.productType && <span className="occhip pt">{typeLabel(it.productType)}</span>}
+                                  {it.color && (
+                                    <span
+                                      className="occhip"
+                                      style={hex ? { background: hex, color: inkOn(hex), borderColor: hex.toLowerCase() === "#ffffff" ? "var(--input-line)" : hex } : undefined}
+                                    >
+                                      {it.color}
+                                    </span>
+                                  )}
+                                  {it.size && <span className="occhip size">{it.size}</span>}
+                                  <b>×{it.quantity}</b>
+                                  {idx === 0 && o.personalized && <span className="badge blue">Cá nhân hoá</span>}
+                                  {idx === 0 && merge && <span className="badge warn">Gộp được với {merge} đơn</span>}
+                                </div>
+                              </div>
+                              {idx === 0 && (
+                                <div className="ocside">
+                                  {f ? (
+                                    <span className="muted small">
+                                      {SUPPLIER_NAME[f.supplier] ?? f.supplier} · {supplierStatusLabel(f.supplier, f.status)}
+                                    </span>
+                                  ) : (
+                                    <span className="muted small">Chưa đi đơn</span>
+                                  )}
+                                  {f?.trackingNumber && <CopyBtn text={f.trackingNumber} />}
+                                  {o.holdReason && <span className="muted small">{o.holdReason}</span>}
+                                  {rs.length > 0 && (
+                                    <Link href={`/orders/${o.id}#reship`} className="badge warn" style={{ textDecoration: "none" }}>
+                                      Đi lại / thêm ×{rs.length}
+                                    </Link>
+                                  )}
+                                  {o.ebayCancel === "CANCELED" && f && <span className="badge bad">Còn đơn Printify!</span>}
+                                  <Link className="btn small secondary" href={`/orders/${o.id}`}>
+                                    Xem đơn
+                                  </Link>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </article>
+                    </td>
+                  </tr>
+                );
+              }
+              return parts;
             })}
           </tbody>
         </table>
