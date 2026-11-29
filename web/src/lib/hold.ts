@@ -91,7 +91,7 @@ export async function cancelPrintify(fulfillmentId: string, userId: string) {
   await db.update(fulfillments).set({ status: "canceled", active: false }).where(eq(fulfillments.externalId, f.externalId));
   for (const l of linked) {
     const o = await db.query.orders.findFirst({ where: eq(orders.id, l.orderId), columns: { status: true } });
-    if (o && o.status !== "CANCELLED" && o.status !== "ON_HOLD") {
+    if (l.kind === "ORIGINAL" && o && o.status !== "CANCELLED" && o.status !== "ON_HOLD") {
       await db.update(orders).set({ status: "READY" }).where(eq(orders.id, l.orderId));
       await matchOrder(l.orderId);
     }

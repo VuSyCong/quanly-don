@@ -264,13 +264,18 @@ export const fulfillments = pgTable(
     trackingUrl: text("tracking_url"),
     error: text("error"),
     active: boolean("active").notNull().default(true),
+    // ORIGINAL = lần đi chính của đơn · RESHIP = đi lại (hàng lỗi, thất lạc…) · EXTRA = đi thêm cho khách
+    kind: text("kind").notNull().default("ORIGINAL"),
+    // Lý do đi lại / đi thêm (mã) và ghi chú
+    reason: text("reason"),
+    note: text("note"),
     createdBy: text("created_by").references(() => users.id),
     lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
     raw: jsonb("raw"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("fulfillments_order_idx").on(t.orderId), index("fulfillments_active_idx").on(t.active)],
+  (t) => [index("fulfillments_order_idx").on(t.orderId), index("fulfillments_active_idx").on(t.active), index("fulfillments_kind_idx").on(t.kind)],
 );
 
 // Yêu cầu làm design gửi bên thiết kế ngoài (PinkDesign). Một yêu cầu có thể dùng cho nhiều đơn cùng Item ID.
@@ -399,6 +404,7 @@ export const ordersRelations = relations(orders, ({ one, many }) => ({
 
 export const fulfillmentsRelations = relations(fulfillments, ({ one }) => ({
   order: one(orders, { fields: [fulfillments.orderId], references: [orders.id] }),
+  creator: one(users, { fields: [fulfillments.createdBy], references: [users.id] }),
 }));
 
 export const productTypesRelations = relations(productTypes, ({ many }) => ({

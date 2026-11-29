@@ -2,7 +2,7 @@
 
 import { useActionToast } from "@/components/Toast";
 import { useActionState, useState } from "react";
-import { cancelPrintifyAction, linkDesign, saveItemOptions, sendPinkOne, submitOne } from "./actions";
+import { cancelPrintifyAction, linkDesign, saveItemOptions, reshipAction, sendPinkOne, submitOne } from "./actions";
 
 export function LinkDesignForm({ orderItemId }: { orderItemId: string }) {
   const [state, action, pending] = useActionState(linkDesign, undefined);
@@ -110,6 +110,158 @@ export function SendPinkButton({ orderId }: { orderId: string }) {
         {pending ? "Đang gửi…" : "Gửi PinkDesign"}
       </button>
       {state?.error && <span className="badge bad">{state.error}</span>}
+    </form>
+  );
+}
+
+type ReshipItem = {
+  id: string;
+  title: string;
+  quantity: number;
+  productTypeId: string | null;
+  color: string | null;
+  size: string | null;
+  designCode: number | null;
+};
+type Addr = { shipName: string; address1: string; address2: string; city: string; state: string; postalCode: string; country: string; phone: string };
+
+/** Hộp Đi lại / Đi thêm: chọn lý do, sản phẩm (đổi được phôi/màu/size/design), địa chỉ. */
+export function ReshipForm({
+  orderId,
+  items,
+  types,
+  address,
+  reasons,
+}: {
+  orderId: string;
+  items: ReshipItem[];
+  types: { id: string; name: string; colors: string[]; sizes: string[] }[];
+  address: Addr;
+  reasons: Record<string, [string, string][]>;
+}) {
+  const [state, action, pending] = useActionState(reshipAction, undefined);
+  useActionToast(state);
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<"RESHIP" | "EXTRA">("RESHIP");
+  const [pts, setPts] = useState<Record<string, string>>(Object.fromEntries(items.map((i) => [i.id, i.productTypeId ?? ""])));
+  const [lastOk, setLastOk] = useState<unknown>(null);
+  if (state?.ok && state !== lastOk) {
+    setLastOk(state);
+    setOpen(false);
+  }
+  if (!open)
+    return (
+      <button type="button" className="btn secondary" onClick={() => setOpen(true)}>
+        Đi lại / Đi thêm
+      </button>
+    );
+  const fields: [keyof Addr, string, number][] = [
+    ["shipName", "Người nhận", 2],
+    ["phone", "Điện thoại", 1],
+    ["address1", "Địa chỉ", 2],
+    ["address2", "Địa chỉ 2", 1],
+    ["city", "Thành phố", 1],
+    ["state", "Bang", 1],
+    ["postalCode", "Mã bưu điện", 1],
+    ["country", "Nước", 1],
+  ];
+  return (
+    <form action={action} className="form reship">
+      <input type="hidden" name="orderId" value={orderId} />
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <strong>Tạo đơn đi lại / đi thêm</strong>
+        <button type="button" className="btn small secondary" onClick={() => setOpen(false)}>
+          Đóng
+        </button>
+      </div>
+      <div className="row">
+        <div className="seg" role="radiogroup" aria-label="Loại">
+          {(["RESHIP", "EXTRA"] as const).map((k) => (
+            <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
+              {k === "RESHIP" ? "Đi lại" : "Đi thêm"}
+            </button>
+          ))}
+        </div>
+        <input type="hidden" name="kind" value={kind} />
+        <select name="reason" key={kind} style={{ width: "auto" }} aria-label="Lý do">
+          {reasons[kind].map(([v, t]) => (
+            <option key={v} value={v}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </div>
+      <input name="note" placeholder="Ghi chú (vd: khách gửi ảnh áo bị lem mực mặt sau)" />
+
+      <div className="reshipitems">
+        {items.map((it) => {
+          const t = types.find((x) => x.id === pts[it.id]);
+          return (
+            <div key={it.id} className="itembox">
+              <label className="inline" style={{ fontWeight: 600, color: "var(--ink)" }}>
+                <input type="checkbox" name={`use_${it.id}`} defaultChecked style={{ width: 16, height: 16 }} /> {it.title}
+              </label>
+              <div className="row">
+                <label style={{ width: 80 }}>
+                  Số lượng
+                  <input name={`qty_${it.id}`} type="number" min={1} max={50} defaultValue={it.quantity} />
+                </label>
+                <label style={{ minWidth: 180, flex: 1 }}>
+                  Phôi
+                  <select name={`pt_${it.id}`} value={pts[it.id]} onChange={(e) => setPts({ ...pts, [it.id]: e.target.value })}>
+                    {types.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ width: 140 }}>
+                  Màu
+                  <input name={`color_${it.id}`} defaultValue={it.color ?? ""} list={`rc_${it.id}`} />
+                  <datalist id={`rc_${it.id}`}>
+                    {(t?.colors ?? []).map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                </label>
+                <label style={{ width: 90 }}>
+                  Size
+                  <input name={`size_${it.id}`} defaultValue={it.size ?? ""} list={`rs_${it.id}`} />
+                  <datalist id={`rs_${it.id}`}>
+                    {(t?.sizes ?? []).map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                </label>
+                <label style={{ width: 110 }}>
+                  Design #
+                  <input name={`design_${it.id}`} defaultValue={it.designCode ?? ""} placeholder="giữ nguyên" />
+                </label>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <details>
+        <summary>Địa chỉ giao (mặc định như đơn gốc, bấm để sửa)</summary>
+        <div className="addrgrid">
+          {fields.map(([k, label, span]) => (
+            <label key={k} style={{ gridColumn: `span ${span}` }}>
+              {label}
+              <input name={`a_${k}`} defaultValue={address[k]} />
+            </label>
+          ))}
+        </div>
+      </details>
+      {state?.error && <div className="notice bad">{state.error}</div>}
+      <button className="btn" disabled={pending}>
+        {pending ? "Đang tạo đơn…" : kind === "RESHIP" ? "Tạo đơn đi lại" : "Tạo đơn đi thêm"}
+      </button>
+      <p className="muted small" style={{ margin: 0 }}>
+        Đơn mới vào supplier ở trạng thái chờ duyệt như đi đơn thường. Trạng thái đơn eBay giữ nguyên.
+      </p>
     </form>
   );
 }

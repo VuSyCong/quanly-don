@@ -86,7 +86,7 @@ export async function bulkAction(_prev: BulkState, formData: FormData): Promise<
           await db
             .select({ orderId: fulfillments.orderId })
             .from(fulfillments)
-            .where(and(inArray(fulfillments.orderId, rows.map((r) => r.id)), eq(fulfillments.active, true)))
+            .where(and(inArray(fulfillments.orderId, rows.map((r) => r.id)), eq(fulfillments.active, true), eq(fulfillments.kind, "ORIGINAL")))
         ).map((f) => f.orderId),
       );
       const target = rows.filter((r) => !sent.has(r.id)).map((r) => r.id);

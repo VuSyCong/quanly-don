@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   const lines = [head.map(esc).join(",")];
   for (const o of rows) {
     if (allowed && !allowed.includes(o.accountId)) continue;
-    const f = o.fulfillments.find((x) => x.active && x.externalId);
+    const f = o.fulfillments.find((x) => x.active && x.externalId && x.kind === "ORIGINAL");
     const cost = f && f.costProduction !== null ? ((f.costProduction ?? 0) + (f.costShipping ?? 0) + (f.costTax ?? 0)) / 100 : "";
     for (const it of o.items) {
       lines.push(

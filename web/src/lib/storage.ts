@@ -15,6 +15,14 @@ export const POSITIONS: Record<string, string> = {
   OTHER: "Khác",
 };
 
+const SHORT: Record<string, string> = { FRONT: "Trước", BACK: "Sau", SLEEVE_L: "Tay trái", SLEEVE_R: "Tay phải", OTHER: "Khác" };
+const ORDER = ["FRONT", "BACK", "SLEEVE_L", "SLEEVE_R", "OTHER"];
+/** Nhãn ngắn các mặt in của một design: "Trước + Sau". */
+export function positionsLabel(files: { position: string }[]) {
+  const ps = [...new Set(files.map((f) => f.position))].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+  return ps.map((p) => SHORT[p] ?? p).join(" + ");
+}
+
 /** Đường dẫn tuyệt đối an toàn bên trong UPLOAD_DIR (chặn ../). */
 export function resolveUpload(rel: string) {
   const abs = path.resolve(UPLOAD_DIR, rel);

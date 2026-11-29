@@ -9,7 +9,8 @@ import { MATCH_LABEL, canEditDesigns, matchScoreLabel } from "@/lib/designs";
 import { POSITIONS, fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne, unlinkDesign } from "./actions";
-import { CancelPrintifyButton, ItemOptionsForm, LinkDesignForm, SendPinkButton, SubmitOrderButton } from "./forms";
+import { CancelPrintifyButton, ItemOptionsForm, LinkDesignForm, ReshipForm, SendPinkButton, SubmitOrderButton } from "./forms";
+import { RESHIP_KIND, RESHIP_REASONS, reasonLabel } from "@/lib/reship";
 import { PINK_STATUS_LABEL } from "@/lib/pink";
 import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
 import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
@@ -27,7 +28,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     with: {
       account: { with: { seller: { columns: { name: true } } } },
       items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true, supplier: true } }, designRequest: true } },
-      fulfillments: { orderBy: [desc(schema.fulfillments.createdAt)] },
+      fulfillments: { orderBy: [desc(schema.fulfillments.createdAt)], with: { creator: { columns: { name: true } } } },
     },
   });
   const allowed = await allowedAccountIds(user);
@@ -38,8 +39,9 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   const types = editor ? await catalogForExtension() : [];
   const variantOk = new Map<string, boolean>();
   for (const it of order.items) variantOk.set(it.id, !!(await resolveVariant(it.productTypeId, it.color, it.size)));
-  const activeF = order.fulfillments.find((f) => f.active && f.externalId);
-  const lastError = order.fulfillments.find((f) => !f.active && f.error);
+  const activeF = order.fulfillments.find((f) => f.active && f.externalId && f.kind === "ORIGINAL");
+  const reships = order.fulfillments.filter((f) => f.kind !== "ORIGINAL" && f.externalId);
+  const lastError = order.fulfillments.find((f) => !f.active && f.error && f.kind === "ORIGINAL");
   const compare: CompareEntry[] = order.items.map((it) => {
     const df = it.design?.files.find((x) => x.position === "FRONT") ?? it.design?.files[0];
     return {
@@ -111,7 +113,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
       {order.status === "CANCELLED" && (
         <div className="notice bad">
           <strong>Đơn đã huỷ{order.ebayCancel === "CANCELED" ? " trên eBay" : ""}.</strong>
-          {order.fulfillments.some((f) => f.active && f.externalId) && " Đơn này vẫn còn đơn Printify — huỷ bên Printify nếu chưa sản xuất."}
+          {order.fulfillments.some((f) => f.active && f.externalId && f.kind === "ORIGINAL") && " Đơn này vẫn còn đơn Printify — huỷ bên Printify nếu chưa sản xuất."}
         </div>
       )}
 
@@ -346,6 +348,86 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
             <p className="muted">Đơn cần ở trạng thái “Đủ điều kiện” (đã có design) mới đi được.</p>
           )}
         </section>
+
+        {(reships.length > 0 || (editor && (activeF || ["TRACKED", "ADDED", "DONE"].includes(order.status)))) && (
+          <section className="card" style={{ gridColumn: "1 / -1" }} id="reship">
+            <h2>Đi lại / Đi thêm{reships.length ? ` (${reships.length})` : ""}</h2>
+            {reships.length > 0 && (
+              <div className="shiplist" style={{ marginBottom: 12 }}>
+                {reships.map((r) => {
+                  const total = r.costProduction === null ? null : (r.costProduction ?? 0) + (r.costShipping ?? 0) + (r.costTax ?? 0);
+                  return (
+                    <div key={r.id} className="shipcard">
+                      <div className="head">
+                        <span className={`badge ${r.kind === "RESHIP" ? "warn" : "blue"}`}>{RESHIP_KIND[r.kind] ?? r.kind}</span>
+                        <strong>{reasonLabel(r.kind, r.reason)}</strong>
+                        <span className="muted small">
+                          {SUPPLIER_NAME[r.supplier] ?? r.supplier} {(r.raw as { mangoOrderId?: string } | null)?.mangoOrderId ?? r.externalId} ·{" "}
+                          {timeAgo(r.createdAt)}
+                          {r.creator ? ` · ${r.creator.name}` : ""}
+                        </span>
+                      </div>
+                      {r.note && <div className="muted">{r.note}</div>}
+                      <div className="row small">
+                        <span>
+                          Trạng thái: <b>{r.active ? supplierStatusLabel(r.supplier, r.status) : "Đã huỷ"}</b>
+                        </span>
+                        {editor && <span>Giá vốn: <b>{total === null ? "chưa tính" : cents(total)}</b></span>}
+                        <span>
+                          Tracking: {r.trackingNumber ? <CopyBtn text={r.trackingNumber} /> : <span className="muted">chưa có</span>}
+                          {r.trackingUrl && (
+                            <>
+                              {" "}
+                              <a href={r.trackingUrl} target="_blank" rel="noreferrer">
+                                Xem
+                              </a>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      {r.error && <div className="badge bad">{r.error}</div>}
+                      {editor && r.active && (
+                        <div className="row">
+                          <form action={syncOne}>
+                            <input type="hidden" name="fulfillmentId" value={r.id} />
+                            <button className="btn small secondary">Đồng bộ</button>
+                          </form>
+                          {["on-hold", "pending", "cost-calculation", "new_order", "on_hold"].includes(r.status ?? "") && <CancelPrintifyButton fulfillmentId={r.id} />}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {editor && (
+              <ReshipForm
+                orderId={order.id}
+                reasons={RESHIP_REASONS}
+                types={types}
+                items={order.items.map((it) => ({
+                  id: it.id,
+                  title: it.title,
+                  quantity: it.quantity,
+                  productTypeId: it.productTypeId,
+                  color: it.color,
+                  size: it.size,
+                  designCode: it.design?.code ?? null,
+                }))}
+                address={{
+                  shipName: order.shipName ?? order.buyerName ?? "",
+                  address1: order.address1 ?? "",
+                  address2: order.address2 ?? "",
+                  city: order.city ?? "",
+                  state: order.state ?? "",
+                  postalCode: order.postalCode ?? "",
+                  country: order.country ?? "",
+                  phone: order.phone ?? "",
+                }}
+              />
+            )}
+          </section>
+        )}
 
         <section className="card">
           <h2>Giao hàng</h2>

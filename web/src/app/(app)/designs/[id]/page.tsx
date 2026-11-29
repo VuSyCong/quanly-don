@@ -10,7 +10,8 @@ import { STATUS_LABEL, timeAgo } from "@/lib/format";
 import { colorHex } from "@/lib/colors";
 import { DesignUpload } from "@/components/DesignUpload";
 import { DesignZoom } from "@/components/DesignZoom";
-import { approveDesign, deleteDesign, deleteDesignFile, resubmitDesign, setDesignStatus, updateDesign } from "../actions";
+import { approveDesign, deleteDesign, changeFilePosition, deleteDesignFile, resubmitDesign, setDesignStatus, updateDesign } from "../actions";
+import { PositionSelect } from "@/components/PositionSelect";
 import { RejectForm } from "./ReviewForms";
 
 export default async function DesignDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -134,7 +135,11 @@ export default async function DesignDetail({ params }: { params: Promise<{ id: s
                 </div>
               )}
               <div style={{ marginTop: 10 }}>
-                <strong>{POSITIONS[f.position] ?? f.position}</strong>
+                {canChangeFiles ? (
+                  <PositionSelect fileId={f.id} value={f.position} options={Object.entries(POSITIONS)} action={changeFilePosition} />
+                ) : (
+                  <strong>{POSITIONS[f.position] ?? f.position}</strong>
+                )}
                 <div className="muted">
                   {f.fileName} · {f.width && f.height ? `${f.width}×${f.height}px · ` : ""}
                   {mb(f.sizeBytes)}

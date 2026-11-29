@@ -53,7 +53,7 @@ export async function revenueRows(f: Filter): Promise<Row[]> {
     left join lateral (
       select sum(coalesce(x.cost_production, 0) + coalesce(x.cost_shipping, 0) + coalesce(x.cost_tax, 0)) as cost
       from fulfillments x
-      where x.order_id = o.id and x.active and (x.cost_production is not null or x.cost_shipping is not null)
+      where x.order_id = o.id and x.active and x.kind = 'ORIGINAL' and (x.cost_production is not null or x.cost_shipping is not null)
     ) fc on true
     where ${USD} and ${inRange(sql`o.sold_at`, f)} and ${accCond(f, sql`o.account_id`)}
     group by 1, 2
@@ -87,6 +87,19 @@ export async function designCostRows(f: Filter) {
       where d.amount is not null and ${inRange(sql`d.created_at`, f)}
     ) r
     where ${f.accountIds ? accCond(f, sql`r.acc`) : sql`true`}
+    group by 1, 2`);
+  return rows.map((r) => ({ day: r.day, accountId: r.accountId, amount: Number(r.amount), n: Number(r.n) }));
+}
+
+/** Chi phí đi lại / đi thêm theo ngày tạo × acc (giá vốn supplier của các lần đi đó). */
+export async function reshipCostRows(f: Filter) {
+  const rows = await db.execute<{ day: string; accountId: string; amount: number; n: number }>(sql`
+    select to_char(x.created_at at time zone ${VN_TZ}, 'YYYY-MM-DD') as day, o.account_id as "accountId",
+           coalesce(sum(coalesce(x.cost_production, 0) + coalesce(x.cost_shipping, 0) + coalesce(x.cost_tax, 0)), 0)::float8 / 100 as amount,
+           count(*)::int as n
+    from fulfillments x join orders o on o.id = x.order_id
+    where x.kind <> 'ORIGINAL' and x.active and x.external_id is not null
+      and ${inRange(sql`x.created_at`, f)} and ${accCond(f, sql`o.account_id`)}
     group by 1, 2`);
   return rows.map((r) => ({ day: r.day, accountId: r.accountId, amount: Number(r.amount), n: Number(r.n) }));
 }

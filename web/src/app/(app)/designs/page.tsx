@@ -3,8 +3,9 @@ import { and, count, desc, eq, exists, ilike, isNull, or, sql, type SQL } from "
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { DESIGN_STATUS_LABEL, DESIGN_UPLOADERS, canEditDesigns } from "@/lib/designs";
-import { fileUrl } from "@/lib/storage";
+import { fileUrl, positionsLabel } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
+import { LiveSearch } from "@/components/LiveSearch";
 import { getMatchSettings } from "@/lib/settings";
 import { saveMatchSettings } from "./actions";
 
@@ -97,7 +98,7 @@ export default async function DesignsPage({
 
       <form className="row" method="get">
         <input type="hidden" name="tab" value={tab} />
-        <input name="q" defaultValue={sp.q} placeholder="Tên, mã #, Item ID…" style={{ width: 260 }} />
+        <LiveSearch placeholder="Gõ tên, mã #, Item ID…" width={300} />
         {tab === "ACTIVE" && (
           <select name="scope" defaultValue={sp.scope ?? ""}>
             <option value="">Thư viện chung</option>
@@ -123,8 +124,9 @@ export default async function DesignsPage({
                   <strong>
                     #{d.code} {d.title}
                   </strong>
-                  <div className="muted">
-                    {d.files.length} file · {d.items.length} Item ID
+                  <div className="row" style={{ gap: 6 }}>
+                    {d.files.length > 0 && <span className="pospill">{positionsLabel(d.files)}</span>}
+                    <span className="muted small">{d.items.length} Item ID</span>
                   </div>
                   {d.status !== "ACTIVE" && <span className={`badge ${st.tone}`}>{st.text}</span>}
                   {d.files.some((f) => ((f.checks as { warnings?: string[] } | null)?.warnings ?? []).length > 0) && (

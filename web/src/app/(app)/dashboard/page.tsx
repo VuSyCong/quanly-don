@@ -2,7 +2,7 @@ import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser, isAdminLike } from "@/lib/auth";
-import { designCostRows, nonUsdCount, presetRange, revenueRows, type Filter } from "@/lib/revenue";
+import { designCostRows, nonUsdCount, presetRange, reshipCostRows, revenueRows, type Filter } from "@/lib/revenue";
 import { DailyChart } from "./DailyChart";
 
 const usd = (n: number) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -17,9 +17,9 @@ const PRESETS = [
   ["lastmonth", "Tháng trước"],
 ] as const;
 
-type Agg = { orders: number; cancelled: number; items: number; gross: number; earnings: number; supplier: number; design: number; noCost: number };
-const zero = (): Agg => ({ orders: 0, cancelled: 0, items: 0, gross: 0, earnings: 0, supplier: 0, design: 0, noCost: 0 });
-const profit = (a: Agg) => a.earnings - a.supplier - a.design;
+type Agg = { orders: number; cancelled: number; items: number; gross: number; earnings: number; supplier: number; design: number; reship: number; noCost: number };
+const zero = (): Agg => ({ orders: 0, cancelled: 0, items: 0, gross: 0, earnings: 0, supplier: 0, design: 0, reship: 0, noCost: 0 });
+const profit = (a: Agg) => a.earnings - a.supplier - a.design - a.reship;
 
 export default async function DashboardPage({
   searchParams,
@@ -47,7 +47,7 @@ export default async function DashboardPage({
   if (sp.acc && accounts.some((a) => a.id === sp.acc)) accountIds = [sp.acc];
   const f: Filter = { from: r.from, to: r.to, accountIds };
 
-  const [rows, dcost, nonUsd] = await Promise.all([revenueRows(f), designCostRows(f), nonUsdCount(f)]);
+  const [rows, dcost, nonUsd, rcost] = await Promise.all([revenueRows(f), designCostRows(f), nonUsdCount(f), reshipCostRows(f)]);
 
   const total = zero();
   const byAcc = new Map<string, Agg>();
@@ -63,6 +63,11 @@ export default async function DashboardPage({
       a.supplier += x.supplierCost;
       a.noCost += x.noCost;
     }
+  }
+  let reshipN = 0;
+  for (const r of rcost) {
+    reshipN += r.n;
+    for (const a of [total, get(byAcc, r.accountId), get(byDay, r.day)]) a.reship += r.amount;
   }
   let designN = 0;
   for (const d of dcost) {
@@ -99,6 +104,7 @@ export default async function DashboardPage({
           <td className="num">{a.earnings ? usd(a.earnings) : "—"}</td>
           <td className="num">{a.supplier ? usd(a.supplier) : "—"}</td>
           <td className="num">{a.design ? usd(a.design) : "—"}</td>
+          <td className="num">{a.reship ? usd(a.reship) : "—"}</td>
           <td className="num muted">—</td>
           <td className={`num ${profit(a) < 0 ? "neg" : ""}`}>
             <b>{usd(profit(a))}</b>
@@ -114,6 +120,7 @@ export default async function DashboardPage({
         <th className="num">Doanh thu</th>
         <th className="num">Giá vốn supplier</th>
         <th className="num">Phí design</th>
+        <th className="num">Đi lại</th>
         <th className="num">Phí ads</th>
         <th className="num">Lợi nhuận</th>
         <th className="num">Biên LN</th>
@@ -189,6 +196,11 @@ export default async function DashboardPage({
           <div className="val">{usd(total.design)}</div>
           <div className="sub">{designN} yêu cầu PinkDesign</div>
         </div>
+        <div className="kpi">
+          <div className="lbl">Chi phí đi lại / đi thêm</div>
+          <div className="val">{usd(total.reship)}</div>
+          <div className="sub">{reshipN} lần đi</div>
+        </div>
         <div className="kpi empty">
           <div className="lbl">Phí quảng cáo</div>
           <div className="val">—</div>
@@ -235,7 +247,7 @@ export default async function DashboardPage({
         )}
       </section>
       <p className="muted">
-        Doanh thu = Order earnings eBay (đã trừ phí eBay). Giá vốn = sản xuất + ship + thuế supplier báo. Phí design tính theo ngày gửi yêu cầu. Phí quảng cáo
+        Doanh thu = Order earnings eBay (đã trừ phí eBay). Giá vốn = sản xuất + ship + thuế supplier báo. Phí design tính theo ngày gửi yêu cầu. Chi phí đi lại tính theo ngày tạo đơn đi lại. Phí quảng cáo
         sẽ thêm khi có dữ liệu.
       </p>
     </>

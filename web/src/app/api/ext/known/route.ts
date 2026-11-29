@@ -44,7 +44,7 @@ export async function POST(req: Request) {
           .from(schema.orders)
           .leftJoin(
             schema.fulfillments,
-            and(eq(schema.fulfillments.orderId, schema.orders.id), eq(schema.fulfillments.active, true)),
+            and(eq(schema.fulfillments.orderId, schema.orders.id), eq(schema.fulfillments.active, true), eq(schema.fulfillments.kind, "ORIGINAL")),
           )
           .where(and(eq(schema.orders.accountId, account.id), inArray(schema.orders.ebayOrderId, orderIds)));
   await touchAccount(account.id);

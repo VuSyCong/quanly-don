@@ -8,7 +8,7 @@ import { STATUS_LABEL, money, timeAgo } from "@/lib/format";
 import { MATCH_LABEL, canEditDesigns, matchScoreLabel } from "@/lib/designs";
 import { CAN_SUBMIT, SUPPLIER_NAME, mergeKey, supplierStatusLabel } from "@/lib/fulfill";
 import { catalogForExtension, defaultProductTypeId, resolveVariant, typeLabel } from "@/lib/products";
-import { fileUrl } from "@/lib/storage";
+import { fileUrl, positionsLabel } from "@/lib/storage";
 import { colorHex } from "@/lib/colors";
 import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
 import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
@@ -33,6 +33,8 @@ const TABS: { key: string; label: string; statuses: OrderStatus[] | null; alert?
   { key: "hold", label: "Tạm giữ", statuses: ["ON_HOLD"], alert: true },
   { key: "failed", label: "Lỗi", statuses: ["FAILED"], alert: true },
   { key: "cancelled", label: "Huỷ", statuses: ["CANCELLED"] },
+  // Đơn có lần đi lại / đi thêm (không theo trạng thái)
+  { key: "reship", label: "Đi lại", statuses: null },
 ];
 const DESIGNER_TABS = ["design", "checking"];
 // Lời nhắn khi tab trống
@@ -126,7 +128,18 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     manual: and(eq(orders.status, "DESIGNING"), sql`not ${openPink}`)!,
   };
   const srcCond = tab.key === "design" && sp.src && SRC[sp.src] ? [SRC[sp.src]] : [];
-  const where = and(...base, ...(tab.statuses ? [inArray(orders.status, tab.statuses)] : []), ...srcCond);
+  const hasReship = exists(
+    db
+      .select({ one: sql`1` })
+      .from(fulfillments)
+      .where(and(eq(fulfillments.orderId, orders.id), sql`${fulfillments.kind} <> 'ORIGINAL'`, isNotNull(fulfillments.externalId))),
+  );
+  const where = and(
+    ...base,
+    ...(tab.statuses ? [inArray(orders.status, tab.statuses)] : []),
+    ...(tab.key === "reship" ? [hasReship] : []),
+    ...srcCond,
+  );
   const orderBy =
     sp.sort === "ship"
       ? [desc(orders.priority), sql`${orders.shipByAt} asc nulls last`]
@@ -152,6 +165,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       .orderBy(asc(ebayAccounts.name)),
     db.select({ status: orders.status, n: count() }).from(orders).where(and(...base)).groupBy(orders.status),
   ]);
+  const [{ n: reshipCount }] = designer ? [{ n: 0 }] : await db.select({ n: count() }).from(orders).where(and(...base, hasReship));
   const countOf = new Map(statusCounts.map((c) => [c.status, c.n]));
   const srcCount: Record<string, number> = {};
   if (tab.key === "design")
@@ -163,7 +177,9 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       srcCount[k] = n;
     }
   const tabCount = (t: (typeof TABS)[number]) =>
-    t.statuses ? t.statuses.reduce((a, s) => a + (countOf.get(s) ?? 0), 0) : statusCounts.reduce((a, c) => a + c.n, 0);
+    t.key === "reship"
+      ? reshipCount
+      : t.statuses ? t.statuses.reduce((a, s) => a + (countOf.get(s) ?? 0), 0) : statusCounts.reduce((a, c) => a + c.n, 0);
 
   const types = editor ? await catalogForExtension() : [];
   const variantOk = new Map<string, boolean>();
@@ -187,7 +203,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   // Tổng giá vốn của các đơn trên trang
   let pageCost = 0;
   for (const o of rows) {
-    const f = o.fulfillments.find((x) => x.active && x.externalId);
+    const f = o.fulfillments.find((x) => x.active && x.externalId && x.kind === "ORIGINAL");
     if (f && f.costProduction !== null) pageCost += (f.costProduction ?? 0) + (f.costShipping ?? 0) + (f.costTax ?? 0);
   }
 
@@ -400,8 +416,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             {rows.map((o) => {
               const first = o.items[0];
               const st = STATUS_LABEL[o.status];
-              const f = o.fulfillments.find((x) => x.active && x.externalId);
-              const lastErr = o.fulfillments.find((x) => !x.active && x.error);
+              const f = o.fulfillments.find((x) => x.active && x.externalId && x.kind === "ORIGINAL");
+              const lastErr = o.fulfillments.find((x) => !x.active && x.error && x.kind === "ORIGINAL");
               const front = first?.design?.files.find((x) => x.position === "FRONT") ?? first?.design?.files[0];
               const cost = f && f.costProduction !== null ? (f.costProduction ?? 0) + (f.costShipping ?? 0) + (f.costTax ?? 0) : null;
               const tone = shipTone(o);
@@ -423,13 +439,17 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                           // eslint-disable-next-line @next/next/no-img-element
                           <img className="thumb design" src={fileUrl(front.previewPath)} alt="" />
                         ) : first.imageUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img className="thumb faded" src={first.imageUrl} alt="" title="Chưa có design" />
+                          <span className="nodesign">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img className="thumb" src={first.imageUrl} alt="" />
+                            <span className="nodesigntag">Chưa design</span>
+                          </span>
                         ) : (
                           <span className="thumb" />
                         )}
                       </CompareTrigger>
                     )}
+                    {first?.design && first.design.files.length > 0 && <div className="pospill" style={{ marginTop: 4 }}>{positionsLabel(first.design.files)}</div>}
                   </td>
                   <td>
                     <span className="copywrap">
@@ -474,6 +494,16 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       return <span className={`badge ${st.tone}`}>{st.text}</span>;
                     })()}
                     {o.holdReason && <div className="muted small">{o.holdReason}</div>}
+                    {(() => {
+                      const rs = o.fulfillments.filter((x) => x.kind !== "ORIGINAL" && x.externalId);
+                      return rs.length ? (
+                        <div className="small" style={{ marginTop: 4 }}>
+                          <Link href={`/orders/${o.id}#reship`} className="badge warn" style={{ textDecoration: "none" }}>
+                            Đi lại / thêm ×{rs.length}
+                          </Link>
+                        </div>
+                      ) : null;
+                    })()}
                     {o.ebayCancel === "CANCELED" && f && <div className="badge bad">Còn đơn Printify!</div>}
                   </td>
                   <td className={`ship ${tone}`}>

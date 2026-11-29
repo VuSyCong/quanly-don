@@ -201,7 +201,7 @@ export async function priorityAction(formData: FormData) {
 export async function cancelPrintifyAction(_prev: State, formData: FormData): Promise<State> {
   const user = await requireUser(DESIGN_EDITORS);
   const r = await cancelPrintify(String(formData.get("fulfillmentId")), user.id);
-  revalidatePath("/orders");
+  revalidatePath("/orders", "layout");
   return r;
 }
 
@@ -237,4 +237,48 @@ export async function sendPinkOne(_prev: State, formData: FormData): Promise<Sta
   revalidatePath(`/orders/${orderId}`);
   revalidatePath("/orders");
   return r.ok ? { ok: r.message } : { error: r.message };
+}
+
+/** Đi lại / đi thêm cho đơn đã đi. */
+export async function reshipAction(_prev: State, formData: FormData): Promise<State> {
+  const user = await requireUser(DESIGN_EDITORS);
+  const orderId = String(formData.get("orderId"));
+  const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId), with: { items: { columns: { id: true } } } });
+  const allowed = await allowedAccountIds(user);
+  if (!order || (allowed && !allowed.includes(order.accountId))) return { error: "Không tìm thấy đơn." };
+  const g = (k: string) => String(formData.get(k) ?? "").trim();
+  const kind = g("kind") === "EXTRA" ? "EXTRA" : "RESHIP";
+  const lines = order.items
+    .filter((it) => formData.get(`use_${it.id}`) === "on")
+    .map((it) => ({
+      itemId: it.id,
+      quantity: Number(g(`qty_${it.id}`)) || 1,
+      productTypeId: g(`pt_${it.id}`) || null,
+      color: g(`color_${it.id}`) || null,
+      size: g(`size_${it.id}`) || null,
+      designCode: Number(g(`design_${it.id}`).replace("#", "")) || null,
+    }));
+  const { submitReship } = await import("@/lib/reship");
+  const r = await submitReship(
+    orderId,
+    {
+      kind,
+      reason: g("reason") || "OTHER",
+      note: g("note"),
+      lines,
+      address: {
+        shipName: g("a_shipName"),
+        address1: g("a_address1"),
+        address2: g("a_address2"),
+        city: g("a_city"),
+        state: g("a_state"),
+        postalCode: g("a_postalCode"),
+        country: g("a_country"),
+        phone: g("a_phone"),
+      },
+    },
+    user.id,
+  );
+  revalidatePath(`/orders/${orderId}`);
+  return r;
 }

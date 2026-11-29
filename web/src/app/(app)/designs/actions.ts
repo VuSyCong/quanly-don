@@ -144,3 +144,22 @@ export async function saveMatchSettings(formData: FormData) {
   await logActivity(user.id, "match_settings", undefined, cfg);
   revalidatePath("/designs");
 }
+
+/** Đổi vị trí in của một file. Vị trí mới đã có file khác thì hai file đổi chỗ cho nhau. */
+export async function changeFilePosition(formData: FormData) {
+  const fileId = String(formData.get("fileId"));
+  const position = String(formData.get("position"));
+  const { POSITIONS } = await import("@/lib/storage");
+  if (!POSITIONS[position]) return;
+  const f = await db.query.designFiles.findFirst({ where: eq(designFiles.id, fileId) });
+  if (!f || f.position === position) return;
+  const { user, d } = await designForUser(f.designId);
+  if (!d) return;
+  const other = await db.query.designFiles.findFirst({
+    where: (t, { and, eq: e }) => and(e(t.designId, f.designId), e(t.position, position)),
+  });
+  if (other && position !== "OTHER") await db.update(designFiles).set({ position: f.position }).where(eq(designFiles.id, other.id));
+  await db.update(designFiles).set({ position }).where(eq(designFiles.id, fileId));
+  await logActivity(user.id, "design_change_position", f.designId, { file: f.fileName, from: f.position, to: position });
+  revalidatePath(`/designs/${f.designId}`);
+}

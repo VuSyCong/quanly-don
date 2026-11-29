@@ -1,6 +1,6 @@
 // Đi đơn sang Printify và đồng bộ trạng thái / giá vốn / tracking.
 import { ensureLocal } from "./filecache";
-import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
 import { db, schema } from "./db";
 import type { OrderStatus } from "@/db/schema";
 import { countryCode } from "./country";
@@ -23,7 +23,7 @@ const POSITION_MAP: Record<string, string> = {
   SLEEVE_R: "right_sleeve",
 };
 
-async function loadOrder(orderId: string) {
+export async function loadOrder(orderId: string) {
   return db.query.orders.findFirst({
     where: eq(orders.id, orderId),
     with: {
@@ -33,7 +33,7 @@ async function loadOrder(orderId: string) {
     },
   });
 }
-type FullOrder = NonNullable<Awaited<ReturnType<typeof loadOrder>>>;
+export type FullOrder = NonNullable<Awaited<ReturnType<typeof loadOrder>>>;
 
 /**
  * Vị trí ảnh trong vùng in theo kiểu Printify (x, y là tâm ảnh, tính theo tỉ lệ vùng in; scale theo chiều rộng vùng in).
@@ -248,7 +248,7 @@ export async function submitGroupToPrintify(orderIds: string[], userId: string):
       results.push({ ...base, ok: false, message: "Đơn chưa ở trạng thái Đủ điều kiện." });
       continue;
     }
-    if (order.fulfillments.some((f) => f.active && f.externalId && !["canceled", "cancelled"].includes(f.status ?? ""))) {
+    if (order.fulfillments.some((f) => f.kind === "ORIGINAL" && f.active && f.externalId && !["canceled", "cancelled"].includes(f.status ?? ""))) {
       results.push({ ...base, ok: false, message: "Đơn đã đi rồi." });
       continue;
     }
@@ -284,7 +284,7 @@ export async function submitGroupToPrintify(orderIds: string[], userId: string):
     await db
       .update(fulfillments)
       .set({ active: false })
-      .where(and(eq(fulfillments.orderId, g.order.id), inArray(fulfillments.status, ["canceled", "cancelled"])));
+      .where(and(eq(fulfillments.orderId, g.order.id), eq(fulfillments.kind, "ORIGINAL"), inArray(fulfillments.status, ["canceled", "cancelled"])));
 
   const first = good[0];
   const ranges: { start: number; count: number }[] = [];
@@ -354,7 +354,7 @@ async function submitMangoGroup(group: FullOrder[], userId: string): Promise<Sub
   }
   if (!good.length) return results;
   for (const g of good)
-    await db.update(fulfillments).set({ active: false }).where(and(eq(fulfillments.orderId, g.order.id), inArray(fulfillments.status, ["canceled", "cancelled"])));
+    await db.update(fulfillments).set({ active: false }).where(and(eq(fulfillments.orderId, g.order.id), eq(fulfillments.kind, "ORIGINAL"), inArray(fulfillments.status, ["canceled", "cancelled"])));
 
   const first = good[0];
   const ranges: { start: number; count: number }[] = [];
@@ -441,7 +441,7 @@ export async function applyMangoUpdate(fulfillmentId: string, u: { status?: stri
       ...(u.last ? { raw: { ...((f.raw as object) ?? {}), last: u.last } } : {}),
     })
     .where(eq(fulfillments.id, f.id));
-  if (!KEEP.includes(f.order.status)) {
+  if (f.kind === "ORIGINAL" && !KEEP.includes(f.order.status)) {
     let next: OrderStatus = MANGO_MAP[u.status ?? f.status ?? ""] ?? f.order.status;
     if (u.tracking ?? f.trackingNumber) next = "TRACKED";
     if (next !== f.order.status) await db.update(orders).set({ status: next }).where(eq(orders.id, f.orderId));
@@ -543,7 +543,7 @@ export async function syncFulfillment(fulfillmentId: string) {
     })
     .where(eq(fulfillments.id, f.id));
 
-  if (!KEEP.includes(f.order.status)) {
+  if (f.kind === "ORIGINAL" && !KEEP.includes(f.order.status)) {
     let next: OrderStatus = STATUS_MAP[p.status] ?? f.order.status;
     if (ship?.number) next = "TRACKED";
     if (next !== f.order.status) await db.update(orders).set({ status: next }).where(eq(orders.id, f.orderId));
@@ -559,7 +559,11 @@ export async function syncAll(source: string) {
     .where(
       and(
         eq(fulfillments.active, true),
-        notInArray(orders.status, ["ADDED", "DONE", "CANCELLED"]),
+        or(
+          notInArray(orders.status, ["ADDED", "DONE", "CANCELLED"]),
+          // Lần đi lại / đi thêm: theo dõi tới khi có tracking hoặc bị huỷ
+          and(ne(fulfillments.kind, "ORIGINAL"), isNull(fulfillments.trackingNumber)),
+        ),
       ),
     );
   let ok = 0;
