@@ -11,6 +11,7 @@ import { CAN_SUBMIT, SUPPLIER_NAME, mergeKey, supplierStatusLabel } from "@/lib/
 import { catalogForExtension, defaultProductTypeId, resolveVariant, typeLabel } from "@/lib/products";
 import { fileUrl, positionsLabel } from "@/lib/storage";
 import { colorHex } from "@/lib/colors";
+import { countryCode } from "@/lib/country";
 import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
 import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
 import { BulkBar } from "./BulkBar";
@@ -391,7 +392,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         </div>
       )}
 
-      {editor && <BulkBar types={types} tab={tab.key} />}
+      {editor && <BulkBar types={types} tab={tab.key} canDelete={user.role === "ADMIN" || user.role === "SUBADMIN"} />}
 
       <section className="tablewrap">
         <table className={`orders${cardView ? " cards" : ""}`}>
@@ -484,7 +485,17 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       </Link>
                       <CopyIcon text={o.ebayOrderId} title="Copy mã đơn" />
                     </span>
-                    <div className="muted">{o.account.name}</div>
+                    <div className="muted">
+                      {o.account.name}
+                      {(() => {
+                        const cc = countryCode(o.country);
+                        return cc && cc !== "US" ? (
+                          <span className="ccbadge" title={o.country ?? ""}>
+                            {cc}
+                          </span>
+                        ) : null;
+                      })()}
+                    </div>
                     {o.priority && <span className="badge bad">Ưu tiên</span>}
                   </td>
                   <td style={{ maxWidth: 340 }}>
@@ -753,6 +764,14 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                             <CopyIcon text={o.ebayOrderId} title="Copy mã đơn" />
                           </span>
                           <span className="ocacc">{o.account.name}</span>
+                          {(() => {
+                            const cc = countryCode(o.country);
+                            return cc && cc !== "US" ? (
+                              <span className="ccbadge" title={o.country ?? ""}>
+                                {cc}
+                              </span>
+                            ) : null;
+                          })()}
                           {o.priority && <span className="badge bad">Ưu tiên</span>}
                           {o.shipBy && (
                             <span className={`ocship ${tone}`}>

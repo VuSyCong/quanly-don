@@ -11,7 +11,7 @@ type Types = { id: string; name: string; colors: string[] }[];
  * Thanh thao tác hàng loạt: chỉ hiện (nổi ở đáy màn hình) khi đã tick đơn; nút chính đổi theo tab.
  * Các ô chọn trong bảng gắn vào form này bằng thuộc tính form="bulk".
  */
-export function BulkBar({ types, tab }: { types: Types; tab: string }) {
+export function BulkBar({ types, tab, canDelete }: { types: Types; tab: string; canDelete?: boolean }) {
   const [state, action, pending] = useActionState(bulkAction, undefined);
   const [n, setN] = useState(0);
   const [typeId, setTypeId] = useState("");
@@ -122,6 +122,19 @@ export function BulkBar({ types, tab }: { types: Types; tab: string }) {
             <button className="btn small secondary" formAction="/api/orders/export" formMethod="post" formTarget="_blank" disabled={!n}>
               Xuất Excel
             </button>
+            {canDelete && (
+              <button
+                className="btn small danger"
+                name="op"
+                value="delete"
+                disabled={pending || !n}
+                onClick={(e) => {
+                  if (!window.confirm(`Xoá hẳn ${n} đơn đã chọn khỏi web? Không khôi phục được (get lại từ eBay thì đơn sẽ về như đơn mới).`)) e.preventDefault();
+                }}
+              >
+                Xoá đơn
+              </button>
+            )}
           </div>
         </details>
         {pending && <span className="muted">Đang xử lý…</span>}

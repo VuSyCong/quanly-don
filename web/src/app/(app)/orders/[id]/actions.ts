@@ -1,5 +1,6 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -290,4 +291,15 @@ export async function reshipAction(_prev: State, formData: FormData): Promise<St
   );
   revalidatePath(`/orders/${orderId}`);
   return r;
+}
+
+/** Xoá hẳn một đơn (admin / admin phụ). */
+export async function deleteOrderAction(_prev: State, formData: FormData): Promise<State> {
+  const user = await requireUser(["ADMIN", "SUBADMIN"]);
+  const orderId = String(formData.get("orderId"));
+  const { deleteOrders } = await import("@/lib/hold");
+  const r = await deleteOrders([orderId], user.id);
+  if (r.blocked.length) return { error: "Đơn đã đi sang supplier. Huỷ bên supplier trước rồi mới xoá được." };
+  revalidatePath("/orders");
+  redirect("/orders");
 }

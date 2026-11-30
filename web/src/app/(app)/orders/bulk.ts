@@ -6,7 +6,7 @@ import { db, schema } from "@/lib/db";
 import { allowedAccountIds, logActivity, requireUser } from "@/lib/auth";
 import { DESIGN_EDITORS } from "@/lib/designs";
 import { mergeKey, submitGroupToPrintify, type SubmitResult } from "@/lib/fulfill";
-import { holdOrder, releaseHold } from "@/lib/hold";
+import { deleteOrders, holdOrder, releaseHold } from "@/lib/hold";
 import { sendToPink } from "@/lib/designreq";
 import { PRE_PRODUCTION, matchOrder } from "@/lib/matching";
 import { canonicalColor } from "@/lib/products";
@@ -56,6 +56,15 @@ export async function bulkAction(_prev: BulkState, formData: FormData): Promise<
         }
       await logActivity(user.id, "bulk_designing", undefined, { n });
       return done(`Đã đánh dấu ${n} đơn đang làm design.`);
+    }
+    case "delete": {
+      if (user.role !== "ADMIN" && user.role !== "SUBADMIN") return { error: "Chỉ admin hoặc admin phụ được xoá đơn." };
+      const { deleted, blocked } = await deleteOrders(rows.map((r) => r.id), user.id);
+      revalidatePath("/orders");
+      const parts = [];
+      if (deleted.length) parts.push(`Đã xoá ${deleted.length} đơn.`);
+      if (blocked.length) parts.push(`${blocked.length} đơn đã đi sang supplier nên chưa xoá (${blocked.slice(0, 5).join(", ")}${blocked.length > 5 ? "…" : ""}); huỷ bên supplier trước.`);
+      return blocked.length && !deleted.length ? { error: parts.join(" ") } : { ok: parts.join(" ") };
     }
     case "hold": {
       let n = 0;

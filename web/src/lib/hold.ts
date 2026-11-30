@@ -1,5 +1,5 @@
 // Tạm giữ / huỷ đơn: seller tự giữ, hoặc tiện ích báo khách yêu cầu huỷ / đơn đã huỷ trên eBay.
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "./db";
 import type { OrderStatus } from "@/db/schema";
 import { PRE_PRODUCTION, matchOrder } from "./matching";
@@ -98,4 +98,25 @@ export async function cancelPrintify(fulfillmentId: string, userId: string) {
   }
   await logActivity(userId, "printify_cancel", f.orderId, { printifyOrderId: f.externalId });
   return { ok: `Đã huỷ đơn ${f.supplier === "MANGO" ? "Mango" : "Printify"} ${f.externalId}.` };
+}
+
+/**
+ * Xoá hẳn các đơn (get nhầm, đơn nháp). Đơn đã đi sang supplier mà chưa huỷ thì không xoá.
+ * Xoá theo dây chuyền: sản phẩm, lịch sử đi đơn. Design trong thư viện giữ nguyên.
+ */
+export async function deleteOrders(ids: string[], userId: string) {
+  if (!ids.length) return { deleted: [] as string[], blocked: [] as string[] };
+  const rows = await db.query.orders.findMany({ where: inArray(orders.id, ids), with: { fulfillments: true } });
+  const blocked: string[] = [];
+  const ok: typeof rows = [];
+  for (const o of rows) {
+    const live = o.fulfillments.some((f) => f.active && f.externalId && !["canceled", "cancelled"].includes(f.status ?? ""));
+    if (live) blocked.push(o.ebayOrderId);
+    else ok.push(o);
+  }
+  if (ok.length) {
+    await db.delete(orders).where(inArray(orders.id, ok.map((o) => o.id)));
+    for (const o of ok) await logActivity(userId, "order_delete", o.id, { ebayOrderId: o.ebayOrderId, account: o.accountId, status: o.status });
+  }
+  return { deleted: ok.map((o) => o.ebayOrderId), blocked };
 }

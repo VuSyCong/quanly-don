@@ -471,3 +471,5 @@ html.dark .thumb.faded { opacity: .5; }
 .cmpcands button img { width: 38px; height: 38px; object-fit: contain; background: repeating-conic-gradient(#3a3f4a 0% 25%, #2a2e36 0% 50%) 50% / 8px 8px; border-radius: 5px; }
 .cmpcands button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmppane { min-width: 0; }
+.ccbadge { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 1px 6px; border-radius: 5px; background: #fef0c7; color: #93370d; border: 1px solid #f7d58a; vertical-align: 1px; }
+html.dark .ccbadge { background: #3d2c08; color: #fcd34d; border-color: #6b4d16; }

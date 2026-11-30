@@ -9,7 +9,7 @@ import { MATCH_LABEL, canEditDesigns, candidateInfo, matchScoreLabel } from "@/l
 import { POSITIONS, fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne, unlinkDesign } from "./actions";
-import { CancelPrintifyButton, ItemOptionsForm, LinkDesignForm, ReshipForm, SendPinkButton, SubmitOrderButton } from "./forms";
+import { CancelPrintifyButton, DeleteOrderButton, ItemOptionsForm, LinkDesignForm, ReshipForm, SendPinkButton, SubmitOrderButton } from "./forms";
 import { RESHIP_KIND, RESHIP_REASONS, reasonLabel } from "@/lib/reship";
 import { PINK_STATUS_LABEL } from "@/lib/pink";
 import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
@@ -99,6 +99,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
               <button className="btn small secondary">{order.priority ? "Bỏ ưu tiên" : "Ưu tiên"}</button>
             </form>
           )}
+          {(user.role === "ADMIN" || user.role === "SUBADMIN") && <DeleteOrderButton orderId={order.id} />}
         </div>
         <p className="muted">
           {order.account.name} · {order.account.seller.name} · Bán {order.soldDate ?? "—"} · Hạn ship {order.shipBy ?? "—"}

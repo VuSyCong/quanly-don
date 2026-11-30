@@ -2,7 +2,7 @@
 
 import { useActionToast } from "@/components/Toast";
 import { useActionState, useState } from "react";
-import { cancelPrintifyAction, linkDesign, saveItemOptions, reshipAction, sendPinkOne, submitOne } from "./actions";
+import { cancelPrintifyAction, deleteOrderAction, linkDesign, saveItemOptions, reshipAction, sendPinkOne, submitOne } from "./actions";
 
 export function LinkDesignForm({ orderItemId }: { orderItemId: string }) {
   const [state, action, pending] = useActionState(linkDesign, undefined);
@@ -262,6 +262,24 @@ export function ReshipForm({
       <p className="muted small" style={{ margin: 0 }}>
         Đơn mới vào supplier ở trạng thái chờ duyệt như đi đơn thường. Trạng thái đơn eBay giữ nguyên.
       </p>
+    </form>
+  );
+}
+
+export function DeleteOrderButton({ orderId }: { orderId: string }) {
+  const [state, action, pending] = useActionState(deleteOrderAction, undefined);
+  useActionToast(state);
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!window.confirm("Xoá hẳn đơn này khỏi web? Không khôi phục được (get lại từ eBay thì đơn sẽ về như đơn mới).")) e.preventDefault();
+      }}
+    >
+      <input type="hidden" name="orderId" value={orderId} />
+      <button className="btn small danger" disabled={pending}>
+        {pending ? "Đang xoá…" : "Xoá đơn"}
+      </button>
     </form>
   );
 }
