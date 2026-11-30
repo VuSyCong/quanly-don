@@ -29,7 +29,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     where: eq(schema.orders.id, id),
     with: {
       account: { with: { seller: { columns: { name: true } } } },
-      items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true, supplier: true, providerTitle: true } }, designRequest: true } },
+      items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true, supplier: true, providerTitle: true, active: true } }, designRequest: true } },
       fulfillments: { orderBy: [desc(schema.fulfillments.createdAt)], with: { creator: { columns: { name: true } } } },
     },
   });
@@ -38,7 +38,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   const st = STATUS_LABEL[order.status];
   const editor = canEditDesigns(user.role);
   const designer = user.role === "DESIGNER";
-  const types = editor ? await catalogForExtension() : [];
+  const types = editor ? await catalogForExtension({ withInactive: true }) : [];
   const variantOk = new Map<string, boolean>();
   for (const it of order.items) variantOk.set(it.id, !!(await resolveVariant(it.productTypeId, it.color, it.size)));
   const activeF = order.fulfillments.find((f) => f.active && f.externalId && f.kind === "ORIGINAL");

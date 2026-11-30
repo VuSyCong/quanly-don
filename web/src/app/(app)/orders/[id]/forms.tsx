@@ -28,7 +28,7 @@ export function ItemOptionsForm({
   size,
 }: {
   orderItemId: string;
-  types: { id: string; name: string; colors: string[]; favorite?: boolean }[];
+  types: { id: string; name: string; colors: string[]; favorite?: boolean; inactive?: boolean }[];
   productTypeId: string | null;
   color: string | null;
   size: string | null;
@@ -132,7 +132,7 @@ export function ReshipForm({
 }: {
   orderId: string;
   items: ReshipItem[];
-  types: { id: string; name: string; colors: string[]; sizes: string[]; favorite?: boolean }[];
+  types: { id: string; name: string; colors: string[]; sizes: string[]; favorite?: boolean; inactive?: boolean }[];
   address: Addr;
   reasons: Record<string, [string, string][]>;
 }) {

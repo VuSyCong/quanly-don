@@ -43,7 +43,8 @@ export async function POST(req: Request) {
   }
 
   return json({
-    productTypes: types,
+    // Seller không chọn phôi nữa (fulfill chọn trên web): gửi danh sách rỗng để tiện ích ẩn ô Phôi
+    productTypes: [] as typeof types,
     defaultTypeId,
     presets: Object.fromEntries(presets.map((p) => [p.itemId, { productTypeId: p.productTypeId, color: p.color }])),
     existing,

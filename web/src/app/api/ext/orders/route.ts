@@ -114,11 +114,19 @@ export async function POST(req: Request) {
     // Sản phẩm: khớp theo Item ID + transaction ID; cập nhật nếu đã có, thêm nếu chưa
     const current = await tx.select().from(orderItems).where(eq(orderItems.orderId, row.id));
     for (const it of items) {
-      const { productTypeId, color, size, ...rest } = it;
-      // Chỉ ghi phôi/màu/size khi tiện ích gửi lên (không xoá giá trị fulfill đã sửa)
+      // Phôi do fulfill chọn trên web: bỏ qua phôi tiện ích gửi lên (kể cả bản tiện ích cũ)
+      const { productTypeId: _ignored, color, size, ...rest } = it;
+      void _ignored;
+      const match0 = current.find((c) => c.itemId === it.itemId && (c.transactionId ?? null) === (it.transactionId ?? null));
+      // Món mới: lấy lại phôi fulfill đã chọn cho Item ID này lần trước (nếu phôi còn)
+      let productTypeId: string | null = match0?.productTypeId ?? null;
+      if (!match0) {
+        const [pre] = await tx.select({ pt: itemPresets.productTypeId }).from(itemPresets).where(eq(itemPresets.itemId, it.itemId));
+        productTypeId = pre?.pt && validTypes.has(pre.pt) ? pre.pt : null;
+      }
       const values: Record<string, unknown> = { ...rest, price: money(it.price) };
-      if (productTypeId !== undefined) values.productTypeId = validTypes.has(productTypeId ?? "") ? productTypeId : null;
-      if (color !== undefined) values.color = color ? await canonicalColor(validTypes.has(productTypeId ?? "") ? productTypeId! : null, color) : null;
+      if (!match0) values.productTypeId = productTypeId;
+      if (color !== undefined) values.color = color ? await canonicalColor(productTypeId, color) : null;
       const sz = size || sizeFromVariation(it.variation);
       if (sz) values.size = normalizeSize(sz);
       // Ảnh đã dùng cho từ 2 listing khác trở lên = ảnh mẫu dùng chung (không phải design) → bỏ
@@ -137,10 +145,9 @@ export async function POST(req: Request) {
       if (match && (match.imageUrl ?? null) !== ((values.imageUrl as string | null | undefined) ?? null)) values.imageHash = null;
       if (match) await tx.update(orderItems).set(values).where(eq(orderItems.id, match.id));
       else await tx.insert(orderItems).values({ ...(values as typeof orderItems.$inferInsert), orderId: row.id });
-      // Nhớ lựa chọn theo Item ID cho lần sau
-      if (color || productTypeId) {
-        const preset = { productTypeId: validTypes.has(productTypeId ?? "") ? productTypeId : null, color: color || null };
-        await tx.insert(itemPresets).values({ itemId: it.itemId, ...preset }).onConflictDoUpdate({ target: itemPresets.itemId, set: preset });
+      // Nhớ màu theo Item ID cho lần sau (phôi chỉ do fulfill lưu)
+      if (color) {
+        await tx.insert(itemPresets).values({ itemId: it.itemId, color }).onConflictDoUpdate({ target: itemPresets.itemId, set: { color } });
       }
     }
     await tx.update(ebayAccounts).set({ lastSeenAt: new Date() }).where(eq(ebayAccounts.id, account.id));

@@ -1,5 +1,5 @@
 // Đi lại / đi thêm cho một đơn đã đi: tạo đơn supplier mới, không đổi trạng thái đơn eBay.
-import { eq } from "drizzle-orm";
+import { and, eq, notInArray } from "drizzle-orm";
 import { db, schema } from "./db";
 import { logActivity } from "./auth";
 import { buildMangoOrder, buildPrintifyOrder, loadOrder, syncFulfillment, type FullOrder } from "./fulfill";
@@ -83,7 +83,19 @@ export async function submitReship(orderId: string, input: ReshipInput, userId: 
     phone: a.phone || order.phone,
   };
   const tag = input.kind === "RESHIP" ? "DI LAI" : "DI THEM";
-  const meta = { kind: input.kind, reason: input.reason, note: input.note.slice(0, 500) || null, createdBy: userId, active: true };
+  // Đơn chưa có lần đi chính nào còn hiệu lực (đang Lỗi / chưa đi): lần này trở thành lần đi chính —
+  // trạng thái đơn đi theo nó, chi phí tính vào giá vốn supplier (không phải chi phí đi lại)
+  const promote = !order.fulfillments.some(
+    (f) => f.kind === "ORIGINAL" && f.active && f.externalId && !["canceled", "cancelled", "deleted"].includes(f.status ?? ""),
+  );
+  const meta = { kind: promote ? ("ORIGINAL" as const) : input.kind, reason: input.reason, note: input.note.slice(0, 500) || null, createdBy: userId, active: true };
+  const finish = async () => {
+    if (!promote) return;
+    await db
+      .update(schema.orders)
+      .set({ status: "DRAFTED" })
+      .where(and(eq(schema.orders.id, orderId), notInArray(schema.orders.status, ["ON_HOLD", "CANCELLED", "ADDED", "DONE", "TRACKED"])));
+  };
 
   if (supplier === "MANGO") {
     const s = await getMangoSettings();
@@ -106,6 +118,7 @@ export async function submitReship(orderId: string, input: ReshipInput, userId: 
         raw: { request: req, mangoOrderId: req.order_id, last: res },
       });
       await logActivity(userId, "reship_submit", orderId, { supplier, kind: input.kind, reason: input.reason, ref: req.order_id });
+      await finish();
       return { ok: `Đã tạo đơn ${RESHIP_KIND[input.kind].toLowerCase()} Mango ${req.order_id}.` };
     } catch (e) {
       return { error: e instanceof MangoError ? e.message : `Lỗi kết nối Mango: ${(e as Error).message}` };
@@ -122,6 +135,7 @@ export async function submitReship(orderId: string, input: ReshipInput, userId: 
       const res = await importOrder(req);
       await db.insert(fulfillments).values({ ...meta, orderId, supplier: "MERCHIZE", externalId: req.order_id, status: "importing", raw: { request: req, importerId: res?._id } });
       await logActivity(userId, "reship_submit", orderId, { supplier, kind: input.kind, reason: input.reason, ref: req.order_id });
+      await finish();
       return { ok: `Đã gửi đơn ${RESHIP_KIND[input.kind].toLowerCase()} sang Merchize (${req.order_id}).` };
     } catch (e) {
       return { error: e instanceof MerchizeError ? e.message : `Lỗi kết nối Merchize: ${(e as Error).message}` };
@@ -149,6 +163,7 @@ export async function submitReship(orderId: string, input: ReshipInput, userId: 
         raw: { request: req, a2kId: res?.id, placeAt: new Date(Date.now() + hold * 60_000).toISOString() },
       });
       await logActivity(userId, "reship_submit", orderId, { supplier, kind: input.kind, reason: input.reason, ref });
+      await finish();
       return { ok: `Đã tạo đơn ${RESHIP_KIND[input.kind].toLowerCase()} A2K ${ref} (chờ xác nhận, tự place sau ${hold} phút).` };
     } catch (e) {
       return { error: e instanceof A2kError ? e.message : `Lỗi kết nối A2K: ${(e as Error).message}` };
@@ -168,8 +183,31 @@ export async function submitReship(orderId: string, input: ReshipInput, userId: 
       .returning();
     await syncFulfillment(f.id).catch(() => {});
     await logActivity(userId, "reship_submit", orderId, { supplier, kind: input.kind, reason: input.reason, printifyOrderId: res.id });
+    await finish();
     return { ok: `Đã tạo đơn ${RESHIP_KIND[input.kind].toLowerCase()} Printify ${res.id} (On hold).` };
   } catch (e) {
     return { error: e instanceof PrintifyError ? e.message : `Lỗi kết nối Printify: ${(e as Error).message}` };
   }
+}
+
+/**
+ * Sửa các đơn bị kẹt ở tab Lỗi: lần đi chính lỗi nhưng đã có lần đi lại / đi thêm thành công
+ * → lấy lần đó làm lần đi chính (trạng thái đơn đi theo nó, chi phí tính vào giá vốn).
+ */
+export async function promoteStuckReships() {
+  const { fulfillments, orders } = schema;
+  const rows = await db.query.orders.findMany({ where: eq(orders.status, "FAILED"), with: { fulfillments: true } });
+  let n = 0;
+  for (const o of rows) {
+    const live = (f: (typeof o.fulfillments)[number]) => f.active && f.externalId && !["canceled", "cancelled", "deleted"].includes(f.status ?? "");
+    if (o.fulfillments.some((f) => f.kind === "ORIGINAL" && live(f))) continue;
+    const r = o.fulfillments.filter((f) => f.kind !== "ORIGINAL" && live(f)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
+    if (!r) continue;
+    await db.update(fulfillments).set({ kind: "ORIGINAL" }).where(eq(fulfillments.id, r.id));
+    await db.update(orders).set({ status: "DRAFTED" }).where(eq(orders.id, o.id));
+    await logActivity(null, "reship_promoted", o.id, { fulfillmentId: r.id });
+    await syncFulfillment(r.id).catch(() => {});
+    n++;
+  }
+  return n;
 }

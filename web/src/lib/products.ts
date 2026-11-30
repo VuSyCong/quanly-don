@@ -144,17 +144,21 @@ export function sortColors(colors: string[]) {
   ];
 }
 
-/** Danh sách phôi đang bật cho các ô chọn phôi: phôi yêu thích ★ lên đầu, rồi theo tên. Không có phôi chọn sẵn. */
-export async function catalogForExtension() {
+/**
+ * Danh sách phôi cho các ô chọn phôi: phôi yêu thích ★ lên đầu, rồi theo tên. Không có phôi chọn sẵn.
+ * withInactive: kèm phôi đã tắt (để ô chọn vẫn hiện đúng phôi đơn đang dùng), đánh dấu "(đã tắt)".
+ */
+export async function catalogForExtension(opts?: { withInactive?: boolean }) {
   const types = await db.query.productTypes.findMany({
-    where: eq(productTypes.active, true),
+    where: opts?.withInactive ? undefined : eq(productTypes.active, true),
     orderBy: [desc(productTypes.favorite), asc(productTypes.supplier), asc(productTypes.name)],
     with: { variants: { columns: { color: true, size: true } } },
   });
   return types.map((t) => ({
     id: t.id,
-    name: `${t.favorite ? "★ " : ""}${typeLabel(t)}`,
-    favorite: t.favorite,
+    name: `${t.favorite && t.active ? "★ " : ""}${typeLabel(t)}${t.active ? "" : " (đã tắt)"}`,
+    favorite: t.favorite && t.active,
+    inactive: !t.active,
     supplier: t.supplier,
     colors: sortColors(t.variants.map((v) => v.color)),
     sizes: [...new Set(t.variants.map((v) => v.size))],

@@ -165,7 +165,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       offset: (page - 1) * size,
       with: {
         account: { columns: { name: true } },
-        items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true, supplier: true, providerTitle: true } }, designRequest: true } },
+        items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true, supplier: true, providerTitle: true, active: true } }, designRequest: true } },
         fulfillments: { orderBy: [desc(fulfillments.createdAt)] },
       },
     }),
@@ -193,7 +193,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       ? reshipCount
       : t.statuses ? t.statuses.reduce((a, s) => a + (countOf.get(s) ?? 0), 0) : statusCounts.reduce((a, c) => a + c.n, 0);
 
-  const types = editor ? await catalogForExtension() : [];
+  const types = editor ? await catalogForExtension({ withInactive: true }) : [];
   const variantOk = new Map<string, boolean>();
   if (editor) for (const o of rows) for (const it of o.items) variantOk.set(it.id, !!(await resolveVariant(it.productTypeId, it.color, it.size)));
 

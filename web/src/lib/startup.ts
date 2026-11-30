@@ -72,6 +72,9 @@ export function startupRematch() {
       const { retryEmptyPink } = await import("./designreq");
       const rp = await retryEmptyPink().catch((e) => (console.error("retryEmptyPink", e), 0));
       if (rp) console.log(`Đã thử tải lại ${rp} design PinkDesign`);
+      const { promoteStuckReships } = await import("./reship");
+      const ps = await promoteStuckReships().catch((e) => (console.error("promoteStuckReships", e), 0));
+      if (ps) console.log(`Đã lấy lần đi lại làm lần đi chính cho ${ps} đơn đang kẹt ở Lỗi`);
       const n = await rematchOpenOrders();
       console.log(`Đã ghép lại design cho ${n} đơn`);
     } catch (e) {

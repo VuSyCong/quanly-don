@@ -6,7 +6,7 @@ import { bulkAction } from "./bulk";
 import { toast } from "@/components/Toast";
 import { TypeOptions } from "@/components/TypeOptions";
 
-type Types = { id: string; name: string; colors: string[]; favorite?: boolean }[];
+type Types = { id: string; name: string; colors: string[]; favorite?: boolean; inactive?: boolean }[];
 
 /**
  * Thanh thao tác hàng loạt: hiện ở đầu bảng (dính dưới thanh trên cùng khi cuộn) khi đã tick đơn; nút chính đổi theo tab.
@@ -45,7 +45,7 @@ export function BulkBar({ types, tab, canDelete }: { types: Types; tab: string; 
     <>
       <select name="productTypeId" value={typeId} onChange={(e) => setTypeId(e.target.value)} style={{ height: 32, width: "auto", minWidth: 180 }}>
         <option value="">Phôi: giữ nguyên</option>
-        <TypeOptions types={types} />
+        <TypeOptions types={types.filter((t) => !t.inactive)} />
       </select>
       <input name="color" list="bulk-colors" placeholder="Màu: giữ nguyên" style={{ height: 32, width: 140 }} />
       <datalist id="bulk-colors">
