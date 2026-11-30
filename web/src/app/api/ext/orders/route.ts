@@ -62,6 +62,8 @@ function parsePersonalization(note?: string | null) {
   return { personalized: true, text: m ? m[1].trim() : null };
 }
 
+const ADDR_KEYS = ["shipName", "address1", "address2", "city", "state", "postalCode", "country", "phone"] as const;
+
 /** Trang Order details: tiện ích gửi đầy đủ đơn khi seller bấm Get. Gọi lại thì cập nhật, không tạo trùng. */
 export async function POST(req: Request) {
   const account = await accountFromRequest(req);
@@ -94,6 +96,15 @@ export async function POST(req: Request) {
     soldAt: shipRef(o.soldDate, existing?.createdAt),
     raw: raw ?? null,
   };
+  // Địa chỉ đã sửa tay trên web: giữ nguyên, chỉ cập nhật bản gốc từ eBay
+  if (existing?.originalAddress) {
+    const orig: Record<string, string | null> = {};
+    for (const k of ADDR_KEYS) {
+      orig[k] = (data as Record<string, unknown>)[k] as string | null ?? null;
+      delete (data as Record<string, unknown>)[k];
+    }
+    (data as Record<string, unknown>).originalAddress = orig;
+  }
 
   const saved = await db.transaction(async (tx) => {
     const [row] = existing

@@ -10,7 +10,7 @@ import { MATCH_LABEL, canEditDesigns, candidateInfo, matchScoreLabel } from "@/l
 import { POSITIONS, fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne, unlinkDesign } from "./actions";
-import { CancelPrintifyButton, DeleteOrderButton, ItemOptionsForm, LinkDesignForm, ReshipForm, SendPinkButton, SubmitOrderButton } from "./forms";
+import { CancelPrintifyButton, DeleteOrderButton, ItemOptionsForm, AddressEditor, LinkDesignForm, ReshipForm, SendPinkButton, SubmitOrderButton } from "./forms";
 import { RESHIP_KIND, RESHIP_REASONS, reasonLabel } from "@/lib/reship";
 import { PINK_STATUS_LABEL } from "@/lib/pink";
 import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
@@ -430,7 +430,20 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         )}
 
         <section className="card">
-          <h2>Giao hàng</h2>
+          <div>
+            <h2>
+              Giao hàng{" "}
+              {order.originalAddress && (
+                <span
+                  className="badge warn"
+                  style={{ fontSize: 12, verticalAlign: "middle" }}
+                  title={`Địa chỉ gốc eBay: ${[order.originalAddress.shipName, order.originalAddress.address1, order.originalAddress.address2, order.originalAddress.city, order.originalAddress.state, order.originalAddress.postalCode, order.originalAddress.country].filter(Boolean).join(", ")}`}
+                >
+                  Đã đổi địa chỉ
+                </span>
+              )}
+            </h2>
+          </div>
           <dl className="kv">
             <dt>Người nhận</dt>
             <dd>{order.shipName ?? order.buyerName ?? "—"}</dd>
@@ -451,6 +464,21 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
               {order.buyerName ?? "—"} {order.buyerUsername ? `(${order.buyerUsername})` : ""}
             </dd>
           </dl>
+          {editor && !activeF && (
+            <AddressEditor
+              orderId={order.id}
+              address={{
+                shipName: order.shipName ?? order.buyerName ?? "",
+                address1: order.address1 ?? "",
+                address2: order.address2 ?? "",
+                city: order.city ?? "",
+                state: order.state ?? "",
+                postalCode: order.postalCode ?? "",
+                country: order.country ?? "",
+                phone: order.phone ?? "",
+              }}
+            />
+          )}
         </section>
 
         <section className="card">

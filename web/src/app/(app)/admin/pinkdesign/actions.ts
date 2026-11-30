@@ -68,3 +68,15 @@ export async function retryPinkFiles(_p: State, _f: FormData): Promise<State> {
   revalidatePath("/designs", "layout");
   return { ok: n ? `Đã thử tải lại ${n} design từ PinkDesign. Xem lỗi (nếu có) ở danh sách yêu cầu.` : "Không có design Pink nào đang thiếu file." };
 }
+
+/** Phí design tính vào doanh thu: số USD cố định cho mỗi yêu cầu PinkDesign. */
+export async function saveDesignFee(_p: State, formData: FormData): Promise<State> {
+  const user = await requireUser(["ADMIN"]);
+  const usd = Number(String(formData.get("fee") ?? "").replace(",", "."));
+  if (!Number.isFinite(usd) || usd < 0 || usd > 1000) return { error: "Nhập số đô hợp lệ, ví dụ 1 hoặc 1.5." };
+  await setSetting("designFee", { usd });
+  await logActivity(user.id, "design_fee_saved", undefined, { usd });
+  revalidatePath("/admin/pinkdesign");
+  revalidatePath("/dashboard");
+  return { ok: `Đã lưu phí design $${usd} / yêu cầu.` };
+}

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { SupplierBadge } from "@/components/SupplierBadge";
 import { orderTimeRange } from "@/lib/revenue";
-import { cookies } from "next/headers";
 import { originalUrl } from "@/lib/filecache";
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -17,7 +16,6 @@ import { countryCode } from "@/lib/country";
 import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
 import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
 import { BulkBar } from "./BulkBar";
-import { DensityToggle } from "@/components/Density";
 import { CheckAll, ExpandAll, RowToggle } from "./RowToggle";
 import { OrderFilters, PageSize } from "./OrderFilters";
 import { SyncNowButton } from "../admin/printify/forms";
@@ -79,7 +77,6 @@ type SP = {
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<SP> }) {
   const user = await requireUser();
   const sp = await searchParams;
-  const cardView = (await cookies()).get("qld-view")?.value === "cards";
   const designer = user.role === "DESIGNER";
   const editor = canEditDesigns(user.role);
   const seesMoney = user.role !== "DESIGNER";
@@ -309,9 +306,6 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             </Link>
           );
         })}
-        <span style={{ marginLeft: "auto", alignSelf: "center", paddingBottom: 4 }}>
-          <DensityToggle cards={cardView} />
-        </span>
       </nav>
 
       {tab.key === "design" && (
@@ -347,7 +341,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       {editor && <BulkBar types={types} tab={tab.key} canDelete={user.role === "ADMIN" || user.role === "SUBADMIN"} />}
 
       <section className="tablewrap">
-        <table className={`orders${cardView ? " cards" : ""}`}>
+        <table className="orders">
           <thead>
             <tr>
               {editor && (
@@ -699,121 +693,6 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   </td>
                 </tr>,
               ];
-              if (cardView) {
-                const rs = o.fulfillments.filter((x) => x.kind !== "ORIGINAL" && x.externalId);
-                parts[0] = (
-                  <tr key={o.id} className="cardrow">
-                    <td colSpan={cols}>
-                      <article className={`ocard ${tone === "late" || tone === "soon" ? "late" : ""} ${o.priority ? "prio" : ""}`}>
-                        <div className="ochead">
-                          {editor && <input type="checkbox" name="ids" value={o.id} form="bulk" style={{ height: 16, width: 16 }} aria-label={`Chọn đơn ${o.ebayOrderId}`} />}
-                          <RowToggle id={o.id} />
-                          <span className="oclbl">ĐƠN</span>
-                          <span className="copywrap">
-                            <Link href={`/orders/${o.id}`} className="ocid">
-                              {o.ebayOrderId}
-                            </Link>
-                            <CopyIcon text={o.ebayOrderId} title="Copy mã đơn" />
-                          </span>
-                          <span className="ocacc">{o.account.name}</span>
-                          {(() => {
-                            const cc = countryCode(o.country);
-                            return cc && cc !== "US" ? (
-                              <span className="ccbadge" title={o.country ?? ""}>
-                                {cc}
-                              </span>
-                            ) : null;
-                          })()}
-                          {o.priority && <span className="badge bad">Ưu tiên</span>}
-                          {o.shipBy && (
-                            <span className={`ocship ${tone}`}>
-                              Hạn {o.shipBy}
-                              {tone === "late" ? " · quá hạn" : tone === "soon" ? " · dưới 24 giờ" : ""}
-                            </span>
-                          )}
-                          <span style={{ flex: 1 }} />
-                          {seesMoney && (
-                            <span className="ocmoney">
-                              Earnings <b>{money(o.earnings, o.currency)}</b>
-                            </span>
-                          )}
-                          {editor && cost !== null && (
-                            <span className="ocmoney">
-                              Vốn <b>{cents(cost)}</b>
-                            </span>
-                          )}
-                          {statusBadge(o, true)}
-                        </div>
-                        {o.items.map((it, idx) => {
-                          const df = it.design?.files.find((x) => x.position === "FRONT") ?? it.design?.files[0];
-                          const hex = colorHex(it.color);
-                          return (
-                            <div key={it.id} className="ocitem">
-                              <div className="ocimgs">
-                                <CompareTrigger k={it.id}>
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  {it.imageUrl ? <img className="ocimg" src={bigEbay(it.imageUrl)} alt="" /> : <span className="ocimg" />}
-                                </CompareTrigger>
-                                <CompareTrigger k={it.id}>
-                                  <span className="ocimg design">
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    {df?.previewPath ? <img src={fileUrl(df.previewPath)} alt="" /> : <span className="muted small">Chưa có design</span>}
-                                    {it.design && it.design.files.length > 0 && <span className="ocpos">{positionsLabel(it.design.files)}</span>}
-                                  </span>
-                                </CompareTrigger>
-                              </div>
-                              <div className="ocbody">
-                                <div className="octitle">{it.title}</div>
-                                <div className="muted small">
-                                  Item {it.itemId}
-                                  {it.design ? ` · Design #${it.design.code} ${it.design.title}` : ""}
-                                </div>
-                                <div className="occhips">
-                                  {it.productType && <span className="occhip pt">{typeLabel(it.productType)}</span>}
-                                  {it.color && (
-                                    <span
-                                      className="occhip"
-                                      style={hex ? { background: hex, color: inkOn(hex), borderColor: hex.toLowerCase() === "#ffffff" ? "var(--input-line)" : hex } : undefined}
-                                    >
-                                      {it.color}
-                                    </span>
-                                  )}
-                                  {it.size && <span className="occhip size">{it.size}</span>}
-                                  <b>×{it.quantity}</b>
-                                  {idx === 0 && o.personalized && <span className="badge blue">Cá nhân hoá</span>}
-                                  {idx === 0 && merge && <span className="badge warn">Gộp được với {merge} đơn</span>}
-                                </div>
-                              </div>
-                              {idx === 0 && (
-                                <div className="ocside">
-                                  {f ? (
-                                    <span className="muted small">
-                                      {SUPPLIER_NAME[f.supplier] ?? f.supplier} · {supplierStatusLabel(f.supplier, f.status)}
-                                    </span>
-                                  ) : (
-                                    <span className="muted small">Chưa đi đơn</span>
-                                  )}
-                                  {f?.trackingNumber && <CopyBtn text={f.trackingNumber} />}
-                                  {o.holdReason && <span className="muted small">{o.holdReason}</span>}
-                                  {rs.length > 0 && (
-                                    <Link href={`/orders/${o.id}#reship`} className="badge warn" style={{ textDecoration: "none" }}>
-                                      Đi lại / thêm ×{rs.length}
-                                    </Link>
-                                  )}
-                                  {o.ebayCancel === "CANCELED" && f && <span className="badge bad">Còn đơn Printify!</span>}
-                                  <Link className="btn small secondary" href={`/orders/${o.id}`}>
-                                    Xem đơn
-                                  </Link>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </article>
-                    </td>
-                  </tr>
-                );
-              }
               return parts;
             })}
           </tbody>

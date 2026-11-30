@@ -493,9 +493,7 @@ html.dark .ccbadge { background: #3d2c08; color: #fcd34d; border-color: #6b4d16;
 table.orders tr.expanded .dcell .thumb, table.orders tr.expanded .dcell .pospill { visibility: hidden; }
 
 /* Biểu đồ số đơn */
-.olegend { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.olegend button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--input-line); background: var(--surface); color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
-.olegend button.on { color: var(--ink); border-color: var(--ink-2, var(--ink)); font-weight: 600; }
-.olegend button:disabled { opacity: .45; cursor: not-allowed; }
-.olegend i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
-.olegend .hint { font-size: 12px; color: var(--muted); align-self: center; }
+.kpi .delta { font-size: 12px; font-weight: 600; margin-top: 6px; }
+.kpi .delta.up { color: var(--good, #1a7f37); }
+.kpi .delta.down { color: var(--bad); }
+.kpi .delta.flat { color: var(--muted); font-weight: 500; }

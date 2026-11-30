@@ -9,7 +9,8 @@ import { timeAgo } from "@/lib/format";
 import { CopyBtn } from "@/components/CopyBtn";
 import { SyncNowButton } from "../printify/forms";
 import { newWebhookKey, savePinkDefaults } from "./actions";
-import { DriveKeyForm, PinkTokenForm, RetryPinkButton } from "./forms";
+import { DesignFeeForm, DriveKeyForm, PinkTokenForm, RetryPinkButton } from "./forms";
+import { designFeeUsd } from "@/lib/revenue";
 
 export default async function PinkPage() {
   await requireUser(["ADMIN"]);
@@ -26,6 +27,7 @@ export default async function PinkPage() {
     }
   }
   const drive = (await getSetting<DriveSettings>("gdrive")) ?? {};
+  const fee = await designFeeUsd();
   const hook = `${(process.env.APP_URL ?? "").replace(/\/+$/, "")}/api/pink/webhook`;
   const recent = await db.query.designRequests.findMany({ orderBy: [desc(schema.designRequests.createdAt)], limit: 30 });
 
@@ -42,6 +44,12 @@ export default async function PinkPage() {
         <section className="card">
           <h2>API key</h2>
           <PinkTokenForm last4={s.tokenLast4} />
+        </section>
+
+        <section className="card">
+          <h2>Phí design</h2>
+          <p className="muted small">Trang Doanh thu tính phí design bằng số này nhân với số yêu cầu PinkDesign (yêu cầu đã huỷ không tính).</p>
+          <DesignFeeForm usd={fee} />
         </section>
 
         <section className="card">

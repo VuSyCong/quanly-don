@@ -121,6 +121,8 @@ export const orders = pgTable(
     postalCode: text("postal_code"),
     country: text("country"),
     phone: text("phone"),
+    // Địa chỉ gốc từ eBay khi đã sửa tay trên web (null = chưa sửa). Get lại đơn không đè địa chỉ đã sửa.
+    originalAddress: jsonb("original_address").$type<Record<string, string | null>>(),
     shippingService: text("shipping_service"),
     orderTotal: numeric("order_total", { precision: 12, scale: 2 }),
     earnings: numeric("earnings", { precision: 12, scale: 2 }),

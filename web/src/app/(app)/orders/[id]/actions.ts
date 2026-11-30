@@ -303,3 +303,29 @@ export async function deleteOrderAction(_prev: State, formData: FormData): Promi
   revalidatePath("/orders");
   redirect("/orders");
 }
+
+const ADDR_KEYS = ["shipName", "address1", "address2", "city", "state", "postalCode", "country", "phone"] as const;
+
+/** Sửa địa chỉ giao (khách nhắn qua eBay). Chỉ khi đơn chưa đi sang supplier. Giữ lại địa chỉ gốc eBay. */
+export async function updateAddress(_prev: State, formData: FormData): Promise<State> {
+  const user = await requireUser(DESIGN_EDITORS);
+  const orderId = String(formData.get("orderId"));
+  const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId), with: { fulfillments: true } });
+  const allowed = await allowedAccountIds(user);
+  if (!order || (allowed && !allowed.includes(order.accountId))) return { error: "Không tìm thấy đơn." };
+  if (order.fulfillments.some((f) => f.active && f.externalId && f.kind === "ORIGINAL"))
+    return { error: "Đơn đã đi sang supplier. Sửa địa chỉ trực tiếp trên Printify/Mango hoặc huỷ đơn bên supplier trước." };
+  const next: Record<string, string | null> = {};
+  for (const k of ADDR_KEYS) next[k] = String(formData.get(k) ?? "").trim() || null;
+  if (!next.shipName || !next.address1 || !next.city || !next.country) return { error: "Cần ít nhất người nhận, địa chỉ, thành phố và nước." };
+  const current: Record<string, string | null> = {};
+  for (const k of ADDR_KEYS) current[k] = order[k] ?? null;
+  if (ADDR_KEYS.every((k) => current[k] === next[k])) return { ok: "Địa chỉ không đổi." };
+  await db
+    .update(orders)
+    .set({ ...next, originalAddress: order.originalAddress ?? current })
+    .where(eq(orders.id, orderId));
+  await logActivity(user.id, "order_address_edit", orderId, { from: current, to: next });
+  revalidatePath(`/orders/${orderId}`);
+  return { ok: "Đã lưu địa chỉ mới." };
+}

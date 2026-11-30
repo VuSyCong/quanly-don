@@ -2,6 +2,7 @@
 // Chi phí chưa có dữ liệu (quảng cáo…) để trống, thêm sau.
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "./db";
+import { getSetting } from "./settings";
 
 export const VN_TZ = "Asia/Ho_Chi_Minh";
 
@@ -76,19 +77,26 @@ export async function revenueRows(f: Filter): Promise<Row[]> {
 export async function designCostRows(f: Filter) {
   const rows = await db.execute<{ day: string; accountId: string | null; amount: number; n: number }>(sql`
     select to_char(r.created_at at time zone ${VN_TZ}, 'YYYY-MM-DD') as day, r.acc as "accountId",
-           sum(r.amount)::float8 as amount, count(*)::int as n
+           count(*)::int as n
     from (
-      select d.created_at, d.amount,
+      select d.created_at,
              coalesce(
                (select o.account_id from orders o where o.id = d.for_order_id),
                (select o.account_id from order_items i join orders o on o.id = i.order_id where i.item_id = d.item_id order by o.created_at limit 1)
              ) as acc
       from design_requests d
-      where d.amount is not null and coalesce(d.status, '') <> 'cancelled' and ${inRange(sql`d.created_at`, f)}
+      where coalesce(d.status, '') <> 'cancelled' and ${inRange(sql`d.created_at`, f)}
     ) r
     where ${f.accountIds ? accCond(f, sql`r.acc`) : sql`true`}
     group by 1, 2`);
-  return rows.map((r) => ({ day: r.day, accountId: r.accountId, amount: Number(r.amount), n: Number(r.n) }));
+  const fee = await designFeeUsd();
+  return rows.map((r) => ({ day: r.day, accountId: r.accountId, amount: Number(r.n) * fee, n: Number(r.n) }));
+}
+
+/** Phí design cố định mỗi yêu cầu PinkDesign (USD), admin đặt ở trang Kết nối PinkDesign. Mặc định $1. */
+export async function designFeeUsd() {
+  const v = await getSetting<{ usd?: number }>("designFee");
+  return typeof v?.usd === "number" ? v.usd : 1;
 }
 
 /** Chi phí đi lại / đi thêm theo ngày tạo × acc (giá vốn supplier của các lần đi đó). */
@@ -185,4 +193,28 @@ export async function orderCountRows(f: Filter) {
     group by 1, 2
     order by 1`);
   return rows.map((r) => ({ day: String(r.day), accountId: String(r.accountId), orders: Number(r.orders), cancelled: Number(r.cancelled), items: Number(r.items) }));
+}
+
+/** Kỳ trước để so tăng trưởng: cùng độ dài, ngay trước kỳ đang xem (tháng thì so cùng kỳ tháng trước). */
+export function previousRange(r: { preset: string; from: string; to: string }): { from: string; to: string; label: string } {
+  const day = (s: string) => Date.parse(`${s}T00:00:00Z`);
+  const fmt = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const monthBack = (s: string, k: number) => {
+    const [y, m, d] = s.split("-").map(Number);
+    const total = y * 12 + (m - 1) - k;
+    const ny = Math.floor(total / 12);
+    const nm = (total % 12) + 1;
+    const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+    return `${ny}-${pad(nm)}-${pad(Math.min(d, last))}`;
+  };
+  if (r.preset === "month") return { from: monthBack(r.from, 1), to: monthBack(r.to, 1), label: "cùng kỳ tháng trước" };
+  if (r.preset === "lastmonth") {
+    const from = monthBack(r.from, 1);
+    const [y, m] = from.split("-").map(Number);
+    return { from, to: `${y}-${pad(m)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`, label: "tháng trước nữa" };
+  }
+  const n = Math.round((day(r.to) - day(r.from)) / 86400_000) + 1;
+  const label = r.preset === "today" ? "hôm qua" : r.preset === "yesterday" ? "hôm kia" : `${n} ngày trước đó`;
+  return { from: fmt(day(r.from) - n * 86400_000), to: fmt(day(r.from) - 86400_000), label };
 }

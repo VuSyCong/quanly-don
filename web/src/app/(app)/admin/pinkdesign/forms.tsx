@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { retryPinkFiles, saveDriveKey, savePinkToken } from "./actions";
+import { retryPinkFiles, saveDesignFee, saveDriveKey, savePinkToken } from "./actions";
 
 export function PinkTokenForm({ last4 }: { last4?: string }) {
   const [s, action, pending] = useActionState(savePinkToken, undefined);
@@ -46,6 +46,23 @@ export function RetryPinkButton() {
       </button>
       {s?.error && <div className="notice bad">{s.error}</div>}
       {s?.ok && <div className="notice good">{s.ok}</div>}
+    </form>
+  );
+}
+
+export function DesignFeeForm({ usd }: { usd: number }) {
+  const [s, action, pending] = useActionState(saveDesignFee, undefined);
+  return (
+    <form action={action} className="form">
+      <label>
+        Phí design mỗi yêu cầu (USD)
+        <input name="fee" type="number" step="0.01" min="0" defaultValue={usd} style={{ maxWidth: 160 }} />
+      </label>
+      {s?.error && <div className="notice bad">{s.error}</div>}
+      {s?.ok && <div className="notice good">{s.ok}</div>}
+      <button className="btn secondary" disabled={pending}>
+        {pending ? "Đang lưu…" : "Lưu phí"}
+      </button>
     </form>
   );
 }

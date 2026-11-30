@@ -1,26 +1,78 @@
-import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser, isAdminLike } from "@/lib/auth";
-import { designCostRows, nonUsdCount, orderCountRows, presetRange, reshipCostRows, revenueRows, type Filter } from "@/lib/revenue";
+import { designCostRows, nonUsdCount, orderCountRows, presetRange, previousRange, reshipCostRows, revenueRows, type Filter } from "@/lib/revenue";
 import { DailyChart } from "./DailyChart";
 import { OrdersChart } from "./OrdersChart";
+import { DashFilters } from "./DashFilters";
 
 const usd = (n: number) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "—");
 
-const PRESETS = [
-  ["today", "Hôm nay"],
-  ["yesterday", "Hôm qua"],
-  ["7d", "7 ngày"],
-  ["30d", "30 ngày"],
-  ["month", "Tháng này"],
-  ["lastmonth", "Tháng trước"],
-] as const;
-
 type Agg = { orders: number; cancelled: number; items: number; gross: number; earnings: number; supplier: number; design: number; reship: number; noCost: number };
 const zero = (): Agg => ({ orders: 0, cancelled: 0, items: 0, gross: 0, earnings: 0, supplier: 0, design: 0, reship: 0, noCost: 0 });
 const profit = (a: Agg) => a.earnings - a.supplier - a.design - a.reship;
+const get = <T,>(m: Map<string, T>, k: string, make: () => T) => m.get(k) ?? m.set(k, make()).get(k)!;
+
+/** Gom số liệu tiền theo tổng / acc / ngày cho một khoảng ngày. */
+async function moneyAgg(f: Filter) {
+  const [rows, dcost, nonUsd, rcost] = await Promise.all([revenueRows(f), designCostRows(f), nonUsdCount(f), reshipCostRows(f)]);
+  const total = zero();
+  const byAcc = new Map<string, Agg>();
+  const byDay = new Map<string, Agg>();
+  for (const x of rows)
+    for (const a of [total, get(byAcc, x.accountId, zero), get(byDay, x.day, zero)]) {
+      a.orders += x.orders;
+      a.cancelled += x.cancelled;
+      a.items += x.items;
+      a.gross += x.gross;
+      a.earnings += x.earnings;
+      a.supplier += x.supplierCost;
+      a.noCost += x.noCost;
+    }
+  let reshipN = 0;
+  for (const r of rcost) {
+    reshipN += r.n;
+    for (const a of [total, get(byAcc, r.accountId, zero), get(byDay, r.day, zero)]) a.reship += r.amount;
+  }
+  let designN = 0;
+  for (const d of dcost) {
+    designN += d.n;
+    for (const a of [total, get(byAcc, d.accountId ?? "—", zero), get(byDay, d.day, zero)]) a.design += d.amount;
+  }
+  return { total, byAcc, byDay, reshipN, designN, nonUsd };
+}
+
+/** Số đơn (mọi loại tiền) theo tổng / acc / ngày. */
+async function countAgg(f: Filter) {
+  const counts = await orderCountRows(f);
+  const byDay = new Map<string, number>();
+  const byAcc = new Map<string, { orders: number; cancelled: number; items: number }>();
+  const total = { orders: 0, cancelled: 0, items: 0 };
+  for (const c of counts) {
+    byDay.set(c.day, (byDay.get(c.day) ?? 0) + c.orders);
+    for (const x of [total, get(byAcc, c.accountId, () => ({ orders: 0, cancelled: 0, items: 0 }))]) {
+      x.orders += c.orders;
+      x.cancelled += c.cancelled;
+      x.items += c.items;
+    }
+  }
+  return { total, byAcc, byDay };
+}
+
+/** Dòng tăng trưởng nhỏ dưới mỗi ô: ▲/▼ % so với kỳ trước. costUp = chỉ số chi phí (tăng là xấu). */
+function Delta({ cur, prev, label, costUp = false }: { cur: number; prev: number; label: string; costUp?: boolean }) {
+  if (!prev && !cur) return <div className="delta flat">— so với {label}</div>;
+  if (!prev) return <div className={`delta ${costUp ? "down" : "up"}`}>▲ Mới so với {label}</div>;
+  const d = ((cur - prev) / Math.abs(prev)) * 100;
+  if (Math.abs(d) < 0.05) return <div className="delta flat">= {label}</div>;
+  const better = costUp ? d < 0 : d > 0;
+  return (
+    <div className={`delta ${better ? "up" : "down"}`}>
+      {d > 0 ? "▲" : "▼"} {Math.abs(d) >= 1000 ? Math.round(Math.abs(d)).toLocaleString("en-US") : Math.abs(d).toFixed(1)}% so với {label}
+    </div>
+  );
+}
 
 export default async function DashboardPage({
   searchParams,
@@ -31,6 +83,7 @@ export default async function DashboardPage({
   const admin = isAdminLike(user.role);
   const sp = await searchParams;
   const r = presetRange(sp.range, sp.from, sp.to);
+  const prev = previousRange(r);
 
   const accounts = await db
     .select({ id: schema.ebayAccounts.id, name: schema.ebayAccounts.name, sellerId: schema.ebayAccounts.sellerId })
@@ -47,83 +100,22 @@ export default async function DashboardPage({
   if (admin && sp.seller) accountIds = accounts.filter((a) => a.sellerId === sp.seller).map((a) => a.id);
   if (sp.acc && accounts.some((a) => a.id === sp.acc)) accountIds = [sp.acc];
   const f: Filter = { from: r.from, to: r.to, accountIds };
-  const qsBase = (extra: Record<string, string | undefined>) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ seller: sp.seller, acc: sp.acc, ...extra })) if (v) p.set(k, v);
-    return `/dashboard?${p}`;
-  };
+  const fPrev: Filter = { from: prev.from, to: prev.to, accountIds };
 
-  // Số đơn theo ngày × acc (mọi loại tiền) — biểu đồ số đơn, và toàn bộ trang "Thống kê đơn" của seller
-  const counts = await orderCountRows(f);
+  const [cnt, cntPrev] = await Promise.all([countAgg(f), countAgg(fPrev)]);
   const dayList: string[] = [];
   for (let t = Date.parse(r.from + "T00:00:00Z"); t <= Date.parse(r.to + "T00:00:00Z"); t += 86400_000) dayList.push(new Date(t).toISOString().slice(0, 10));
-  const dayIdx = new Map(dayList.map((d, i) => [d, i]));
-  const totalLine = dayList.map(() => 0);
-  const accLines = new Map<string, number[]>();
-  const accCount = new Map<string, { orders: number; cancelled: number; items: number }>();
-  const cnt = { orders: 0, cancelled: 0, items: 0 };
-  for (const c of counts) {
-    const i = dayIdx.get(c.day);
-    if (i !== undefined) {
-      totalLine[i] += c.orders;
-      (accLines.get(c.accountId) ?? accLines.set(c.accountId, dayList.map(() => 0)).get(c.accountId)!)[i] += c.orders;
-    }
-    const a = accCount.get(c.accountId) ?? accCount.set(c.accountId, { orders: 0, cancelled: 0, items: 0 }).get(c.accountId)!;
-    for (const x of [a, cnt]) {
-      x.orders += c.orders;
-      x.cancelled += c.cancelled;
-      x.items += c.items;
-    }
-  }
-  const chartAccounts = [...accLines.entries()]
-    .map(([id, values]) => ({ id, name: accName.get(id) ?? id, values, sum: values.reduce((a, b) => a + b, 0) }))
-    .sort((a, b) => b.sum - a.sum)
-    .map(({ id, name, values }) => ({ id, name, values }));
+
   const ordersChart = (
     <section className="card">
       <h2 style={{ marginTop: 0 }}>Số đơn theo ngày</h2>
-      <OrdersChart days={dayList} total={totalLine} accounts={chartAccounts} />
+      <OrdersChart days={dayList} total={dayList.map((d) => cnt.byDay.get(d) ?? 0)} />
     </section>
   );
-  const filterForm = (
-      <form className="row" method="get">
-        <input type="hidden" name="range" value="custom" />
-        <input type="date" name="from" defaultValue={r.from} />
-        <span className="muted">→</span>
-        <input type="date" name="to" defaultValue={r.to} />
-        {admin && (
-          <select name="seller" defaultValue={sp.seller ?? ""}>
-            <option value="">Tất cả seller</option>
-            {sellers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <select name="acc" defaultValue={sp.acc ?? ""}>
-          <option value="">Tất cả acc</option>
-          {accounts
-            .filter((a) => !sp.seller || a.sellerId === sp.seller)
-            .map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-        </select>
-        <button className="btn secondary">Xem</button>
-      </form>
+  const filters = (
+    <DashFilters values={sp} from={r.from} to={r.to} sellers={admin ? sellers : undefined} accounts={accounts} />
   );
-  const presetTabs = (
-      <nav className="tabs">
-        {PRESETS.map(([k, t]) => (
-          <Link key={k} href={qsBase({ range: k })} className={r.preset === k ? "on" : ""}>
-            {t}
-          </Link>
-        ))}
-      </nav>
-  );
-  const rangeText = `Từ ${r.from.split("-").reverse().join("/")} đến ${r.to.split("-").reverse().join("/")} theo ngày bán (giờ Việt Nam).`;
+  const rangeText = `Từ ${r.from.split("-").reverse().join("/")} đến ${r.to.split("-").reverse().join("/")} theo ngày bán (giờ Việt Nam)`;
 
   // Seller: chỉ xem số đơn, không xem tiền tổng hợp
   if (!admin)
@@ -131,23 +123,23 @@ export default async function DashboardPage({
       <>
         <header>
           <h1>Thống kê đơn</h1>
-          <p className="muted">{rangeText}</p>
+          <p className="muted">{rangeText}.</p>
         </header>
-        {presetTabs}
-        {filterForm}
+        {filters}
         <div className="kpis">
           <div className="kpi">
             <div className="lbl">Tổng đơn</div>
-            <div className="val">{cnt.orders}</div>
+            <div className="val">{cnt.total.orders}</div>
             <div className="sub">
-              {cnt.items} sản phẩm{cnt.cancelled ? ` · ${cnt.cancelled} đơn huỷ` : ""}
+              {cnt.total.items} sản phẩm{cnt.total.cancelled ? ` · ${cnt.total.cancelled} đơn huỷ` : ""}
             </div>
+            <Delta cur={cnt.total.orders} prev={cntPrev.total.orders} label={prev.label} />
           </div>
         </div>
         {ordersChart}
         <section className="card">
           <h2 style={{ marginTop: 0 }}>Theo acc</h2>
-          {accCount.size ? (
+          {cnt.byAcc.size ? (
             <table className="table">
               <thead>
                 <tr>
@@ -158,7 +150,7 @@ export default async function DashboardPage({
                 </tr>
               </thead>
               <tbody>
-                {[...accCount.entries()]
+                {[...cnt.byAcc.entries()]
                   .sort((a, b) => b[1].orders - a[1].orders)
                   .map(([k, a]) => (
                     <tr key={k}>
@@ -177,47 +169,18 @@ export default async function DashboardPage({
       </>
     );
 
-  const [rows, dcost, nonUsd, rcost] = await Promise.all([revenueRows(f), designCostRows(f), nonUsdCount(f), reshipCostRows(f)]);
-
-  const total = zero();
-  const byAcc = new Map<string, Agg>();
-  const byDay = new Map<string, Agg>();
-  const get = (m: Map<string, Agg>, k: string) => m.get(k) ?? m.set(k, zero()).get(k)!;
-  for (const x of rows) {
-    for (const a of [total, get(byAcc, x.accountId), get(byDay, x.day)]) {
-      a.orders += x.orders;
-      a.cancelled += x.cancelled;
-      a.items += x.items;
-      a.gross += x.gross;
-      a.earnings += x.earnings;
-      a.supplier += x.supplierCost;
-      a.noCost += x.noCost;
-    }
-  }
-  let reshipN = 0;
-  for (const r of rcost) {
-    reshipN += r.n;
-    for (const a of [total, get(byAcc, r.accountId), get(byDay, r.day)]) a.reship += r.amount;
-  }
-  let designN = 0;
-  for (const d of dcost) {
-    designN += d.n;
-    for (const a of [total, get(byAcc, d.accountId ?? "—"), get(byDay, d.day)]) a.design += d.amount;
-  }
-  // Đủ các ngày trong khoảng để biểu đồ không bị nhảy cóc
-  const days: { day: string; earnings: number; profit: number; orders: number }[] = [];
-  for (let t = Date.parse(r.from + "T00:00:00Z"); t <= Date.parse(r.to + "T00:00:00Z"); t += 86400_000) {
-    const k = new Date(t).toISOString().slice(0, 10);
+  const [cur, old] = await Promise.all([moneyAgg(f), moneyAgg(fPrev)]);
+  const { total, byAcc, byDay, reshipN, designN, nonUsd } = cur;
+  const days = dayList.map((k) => {
     const a = byDay.get(k) ?? zero();
-    days.push({ day: k, earnings: Math.round(a.earnings * 100) / 100, profit: Math.round(profit(a) * 100) / 100, orders: a.orders - a.cancelled });
-  }
+    return { day: k, earnings: Math.round(a.earnings * 100) / 100, profit: Math.round(profit(a) * 100) / 100, orders: a.orders - a.cancelled };
+  });
   const bySeller = new Map<string, Agg>();
-  if (admin)
-    for (const [acc, a] of byAcc) {
-      const sid = accounts.find((x) => x.id === acc)?.sellerId ?? "—";
-      const s = get(bySeller, sid);
-      for (const k of Object.keys(a) as (keyof Agg)[]) s[k] += a[k];
-    }
+  for (const [acc, a] of byAcc) {
+    const sid = accounts.find((x) => x.id === acc)?.sellerId ?? "—";
+    const s = get(bySeller, sid, zero);
+    for (const k of Object.keys(a) as (keyof Agg)[]) s[k] += a[k];
+  }
 
   const tableRows = (m: Map<string, Agg>, label: (k: string) => string) =>
     [...m.entries()]
@@ -253,18 +216,15 @@ export default async function DashboardPage({
     </thead>
   );
   const p = profit(total);
+  const o = old.total;
 
   return (
     <>
       <header>
         <h1>Doanh thu</h1>
-        <p className="muted">
-          Từ {r.from.split("-").reverse().join("/")} đến {r.to.split("-").reverse().join("/")} theo ngày bán (giờ Việt Nam), chỉ tính đơn USD.
-        </p>
+        <p className="muted">{rangeText}, chỉ tính đơn USD.</p>
       </header>
-
-      {presetTabs}
-      {filterForm}
+      {filters}
 
       <div className="kpis">
         <div className="kpi">
@@ -273,26 +233,31 @@ export default async function DashboardPage({
           <div className="sub">
             {total.items} sản phẩm{total.cancelled ? ` · ${total.cancelled} đơn huỷ` : ""}
           </div>
+          <Delta cur={total.orders - total.cancelled} prev={o.orders - o.cancelled} label={prev.label} />
         </div>
         <div className="kpi">
           <div className="lbl">Doanh thu (earnings)</div>
           <div className="val">{usd(total.earnings)}</div>
           <div className="sub">Tổng khách trả {usd(total.gross)}</div>
+          <Delta cur={total.earnings} prev={o.earnings} label={prev.label} />
         </div>
         <div className="kpi">
           <div className="lbl">Giá vốn supplier</div>
           <div className="val">{usd(total.supplier)}</div>
           <div className="sub">{total.noCost ? `${total.noCost} đơn chưa có giá vốn` : "Đủ giá vốn"}</div>
+          <Delta cur={total.supplier} prev={o.supplier} label={prev.label} costUp />
         </div>
         <div className="kpi">
           <div className="lbl">Phí design</div>
           <div className="val">{usd(total.design)}</div>
           <div className="sub">{designN} yêu cầu PinkDesign</div>
+          <Delta cur={total.design} prev={o.design} label={prev.label} costUp />
         </div>
         <div className="kpi">
           <div className="lbl">Chi phí đi lại / đi thêm</div>
           <div className="val">{usd(total.reship)}</div>
           <div className="sub">{reshipN} lần đi</div>
+          <Delta cur={total.reship} prev={o.reship} label={prev.label} costUp />
         </div>
         <div className="kpi empty">
           <div className="lbl">Phí quảng cáo</div>
@@ -303,6 +268,7 @@ export default async function DashboardPage({
           <div className="lbl">Lợi nhuận tạm tính</div>
           <div className={`val ${p < 0 ? "neg" : ""}`}>{usd(p)}</div>
           <div className="sub">Biên {pct(p, total.earnings)}</div>
+          <Delta cur={p} prev={profit(o)} label={prev.label} />
         </div>
       </div>
 
@@ -320,7 +286,7 @@ export default async function DashboardPage({
         <DailyChart days={days} />
       </section>
 
-      {admin && bySeller.size > 0 && (
+      {bySeller.size > 0 && (
         <section className="card">
           <h2 style={{ marginTop: 0 }}>Theo seller</h2>
           <table className="table">
@@ -342,8 +308,9 @@ export default async function DashboardPage({
         )}
       </section>
       <p className="muted">
-        Doanh thu = Order earnings eBay (đã trừ phí eBay). Giá vốn = sản xuất + ship + thuế supplier báo. Phí design tính theo ngày gửi yêu cầu. Chi phí đi lại tính theo ngày tạo đơn đi lại. Phí quảng cáo
-        sẽ thêm khi có dữ liệu.
+        Doanh thu = Order earnings eBay (đã trừ phí eBay). Giá vốn = sản xuất + ship + thuế supplier báo. Phí design = phí cố định mỗi yêu cầu PinkDesign (đặt ở trang Kết nối
+        PinkDesign), tính theo ngày gửi yêu cầu. Chi phí đi lại tính theo ngày tạo đơn đi lại. Phí quảng cáo sẽ thêm khi có dữ liệu. Ô tăng trưởng so với {prev.label} (
+        {prev.from.split("-").reverse().join("/")} – {prev.to.split("-").reverse().join("/")}).
       </p>
     </>
   );

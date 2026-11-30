@@ -132,8 +132,8 @@ export function BulkBar({ types, tab, canDelete }: { types: Types; tab: string; 
             )}
           </div>
         </details>
-        <button type="button" className="btn small ghost" onClick={clearAll}>
-          Bỏ chọn
+        <button type="button" className="btn small secondary" onClick={clearAll}>
+          × Bỏ chọn
         </button>
         {pending && <span className="muted">Đang xử lý…</span>}
       </form>

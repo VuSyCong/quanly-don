@@ -2,7 +2,7 @@
 
 import { useActionToast } from "@/components/Toast";
 import { useActionState, useState } from "react";
-import { cancelPrintifyAction, deleteOrderAction, linkDesign, saveItemOptions, reshipAction, sendPinkOne, submitOne } from "./actions";
+import { cancelPrintifyAction, deleteOrderAction, linkDesign, saveItemOptions, reshipAction, sendPinkOne, submitOne, updateAddress } from "./actions";
 
 export function LinkDesignForm({ orderItemId }: { orderItemId: string }) {
   const [state, action, pending] = useActionState(linkDesign, undefined);
@@ -280,6 +280,61 @@ export function DeleteOrderButton({ orderId }: { orderId: string }) {
       <button className="btn small danger" disabled={pending}>
         {pending ? "Đang xoá…" : "Xoá đơn"}
       </button>
+    </form>
+  );
+}
+
+const ADDR_FIELDS: [keyof Addr, string, number][] = [
+  ["shipName", "Người nhận", 2],
+  ["phone", "Điện thoại", 1],
+  ["address1", "Địa chỉ", 2],
+  ["address2", "Địa chỉ 2", 1],
+  ["city", "Thành phố", 1],
+  ["state", "Bang", 1],
+  ["postalCode", "Mã bưu điện", 1],
+  ["country", "Nước", 1],
+];
+
+/** Nút "Sửa địa chỉ" trong ô Giao hàng (đơn chưa đi sang supplier). */
+export function AddressEditor({ orderId, address }: { orderId: string; address: Addr }) {
+  const [state, action, pending] = useActionState(updateAddress, undefined);
+  useActionToast(state);
+  const [open, setOpen] = useState(false);
+  const [val, setVal] = useState<Addr>(address);
+  const [lastOk, setLastOk] = useState<unknown>(null);
+  if (state?.ok && state !== lastOk) {
+    setLastOk(state);
+    setOpen(false);
+  }
+  if (!open)
+    return (
+      <button type="button" className="btn small secondary" style={{ marginTop: 10 }} onClick={() => { setVal(address); setOpen(true); }}>
+        Sửa địa chỉ
+      </button>
+    );
+  return (
+    <form action={action} className="form" style={{ gap: 10, marginTop: 12 }}>
+      <input type="hidden" name="orderId" value={orderId} />
+      <p className="muted small" style={{ margin: 0 }}>
+        Chỉ sửa theo địa chỉ khách gửi qua tin nhắn eBay (giữ tin nhắn làm bằng chứng). Get lại đơn sẽ không đè địa chỉ đã sửa.
+      </p>
+      <div className="addrgrid">
+        {ADDR_FIELDS.map(([k, label, span]) => (
+          <label key={k} style={{ gridColumn: `span ${span}` }}>
+            {label}
+            <input name={k} value={val[k]} onChange={(e) => setVal({ ...val, [k]: e.target.value })} />
+          </label>
+        ))}
+      </div>
+      {state?.error && <div className="notice bad">{state.error}</div>}
+      <div className="row">
+        <button className="btn small" disabled={pending}>
+          {pending ? "Đang lưu…" : "Lưu địa chỉ"}
+        </button>
+        <button type="button" className="btn small secondary" onClick={() => setOpen(false)}>
+          Huỷ
+        </button>
+      </div>
     </form>
   );
 }
