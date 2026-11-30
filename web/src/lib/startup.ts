@@ -63,6 +63,10 @@ export function startupRematch() {
       // Phiên nhập design đang chạy dở trước khi khởi động lại → chạy tiếp
       const { kickImportWorker } = await import("./importer");
       kickImportWorker();
+      // Design Pink lần trước tải lỗi (vd link thư mục Drive) → thử lại
+      const { retryEmptyPink } = await import("./designreq");
+      const rp = await retryEmptyPink().catch((e) => (console.error("retryEmptyPink", e), 0));
+      if (rp) console.log(`Đã thử tải lại ${rp} design PinkDesign`);
       const n = await rematchOpenOrders();
       console.log(`Đã ghép lại design cho ${n} đơn`);
     } catch (e) {

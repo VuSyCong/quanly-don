@@ -12,6 +12,7 @@ import { DesignUpload } from "@/components/DesignUpload";
 import { DesignZoom } from "@/components/DesignZoom";
 import { approveDesign, deleteDesign, changeFilePosition, deleteDesignFile, resubmitDesign, setDesignStatus, updateDesign } from "../actions";
 import { PositionSelect } from "@/components/PositionSelect";
+import { RetryPinkButton } from "../../admin/pinkdesign/forms";
 import { RejectForm } from "./ReviewForms";
 
 export default async function DesignDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -115,6 +116,20 @@ export default async function DesignDetail({ params }: { params: Promise<{ id: s
         </div>
       )}
 
+      {d.files.length === 0 && (
+        <div className="notice bad">
+          Design này chưa có file nên chưa duyệt được.
+          {d.note?.startsWith("PinkDesign") && (
+            <>
+              {" "}
+              Có thể bên thiết kế gửi link thư mục Drive chưa mở quyền chia sẻ hoặc không có file PNG/JPG.
+              <div style={{ marginTop: 8 }}>
+                <RetryPinkButton />
+              </div>
+            </>
+          )}
+        </div>
+      )}
       <div className="designfiles">
         {d.files.map((f) => {
           const c = f.checks as DesignChecks | null;

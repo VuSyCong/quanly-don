@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { logActivity, requireUser } from "@/lib/auth";
 import { DESIGN_EDITORS, DESIGN_UPLOADERS, canEditDesigns, parseItemIds, setDesignItemIds } from "@/lib/designs";
@@ -61,6 +61,9 @@ async function designForUser(designId: string) {
 export async function approveDesign(formData: FormData) {
   const user = await requireUser(DESIGN_EDITORS);
   const id = String(formData.get("id"));
+  // Design chưa có file thì chưa duyệt được
+  const [{ n }] = await db.select({ n: count() }).from(designFiles).where(eq(designFiles.designId, id));
+  if (!n) return;
   await db
     .update(designs)
     .set({ status: "ACTIVE", checkedBy: user.id, checkedAt: new Date(), rejectReason: null })

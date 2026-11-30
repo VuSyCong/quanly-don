@@ -96,3 +96,18 @@ export function matchScoreLabel(title: number | null, image: number | null) {
   if (image) parts.push(`ảnh ${image}%`);
   return parts.join(" · ");
 }
+
+/** Thông tin ngắn của các design ứng viên (tên, ảnh mặt trước) để hiện cho người chọn. */
+export async function candidateInfo(ids: string[]) {
+  const map = new Map<string, { designId: string; title: string; preview: string | null; full: string | null }>();
+  const uniq = [...new Set(ids)];
+  if (!uniq.length) return map;
+  const { fileUrl } = await import("./storage");
+  const { originalUrl } = await import("./filecache");
+  const ds = await db.query.designs.findMany({ where: inArray(schema.designs.id, uniq), with: { files: true } });
+  for (const d of ds) {
+    const f = d.files.find((x) => x.position === "FRONT") ?? d.files[0];
+    map.set(d.id, { designId: d.id, title: `#${d.code} ${d.title}`, preview: f?.previewPath ? fileUrl(f.previewPath) : null, full: f ? originalUrl(f) : null });
+  }
+  return map;
+}

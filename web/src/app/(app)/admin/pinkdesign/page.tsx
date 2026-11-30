@@ -2,13 +2,14 @@ import Link from "next/link";
 import { desc } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { getPinkSettings } from "@/lib/settings";
+import { getPinkSettings, getSetting } from "@/lib/settings";
+import type { DriveSettings } from "@/lib/drivefolder";
 import { PINK_STATUS_LABEL, boardList, productTypeList, type PinkBoard, type PinkProductType } from "@/lib/pink";
 import { timeAgo } from "@/lib/format";
 import { CopyBtn } from "@/components/CopyBtn";
 import { SyncNowButton } from "../printify/forms";
 import { newWebhookKey, savePinkDefaults } from "./actions";
-import { PinkTokenForm } from "./forms";
+import { DriveKeyForm, PinkTokenForm, RetryPinkButton } from "./forms";
 
 export default async function PinkPage() {
   await requireUser(["ADMIN"]);
@@ -24,6 +25,7 @@ export default async function PinkPage() {
       err = (e as Error).message;
     }
   }
+  const drive = (await getSetting<DriveSettings>("gdrive")) ?? {};
   const hook = `${(process.env.APP_URL ?? "").replace(/\/+$/, "")}/api/pink/webhook`;
   const recent = await db.query.designRequests.findMany({ orderBy: [desc(schema.designRequests.createdAt)], limit: 30 });
 
@@ -40,6 +42,18 @@ export default async function PinkPage() {
         <section className="card">
           <h2>API key</h2>
           <PinkTokenForm last4={s.tokenLast4} />
+        </section>
+
+        <section className="card">
+          <h2>Đọc thư mục Google Drive</h2>
+          <p className="muted" style={{ marginTop: 0 }}>
+            Bên thiết kế gửi link thư mục Drive thì web tự lấy các file PNG/JPG bên trong (bỏ mockup), đoán Mặt trước/sau theo tên file. Thư mục cần để
+            “Bất kỳ ai có đường liên kết”. Không có key web vẫn thử đọc được; có key thì chắc chắn hơn.
+          </p>
+          <DriveKeyForm last4={drive.apiKeyLast4} />
+          <div style={{ marginTop: 12 }}>
+            <RetryPinkButton />
+          </div>
         </section>
 
         <section className="card">

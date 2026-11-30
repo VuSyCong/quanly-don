@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { logActivity, requireUser } from "@/lib/auth";
-import { encrypt, savePinkSettings } from "@/lib/settings";
+import { encrypt, savePinkSettings, setSetting } from "@/lib/settings";
 import { boardList } from "@/lib/pink";
 
 type State = { error?: string; ok?: string } | undefined;
@@ -41,4 +41,30 @@ export async function newWebhookKey() {
   await requireUser(["ADMIN"]);
   await savePinkSettings({ webhookKey: "whk_" + randomBytes(24).toString("base64url") });
   revalidatePath("/admin/pinkdesign");
+}
+
+/** Lưu Google Drive API key (dùng để đọc thư mục Drive bên thiết kế gửi). */
+export async function saveDriveKey(_p: State, formData: FormData): Promise<State> {
+  const user = await requireUser(["ADMIN"]);
+  const key = String(formData.get("driveKey") ?? "").trim();
+  if (!key) {
+    await setSetting("gdrive", {});
+    revalidatePath("/admin/pinkdesign");
+    return { ok: "Đã xoá Drive API key." };
+  }
+  if (!/^AIza[\w-]{20,}$/.test(key)) return { error: "Key Google thường bắt đầu bằng AIza… Kiểm tra lại." };
+  await setSetting("gdrive", { apiKey: encrypt(key), apiKeyLast4: key.slice(-4) });
+  await logActivity(user.id, "gdrive_key_saved");
+  revalidatePath("/admin/pinkdesign");
+  return { ok: "Đã lưu Drive API key." };
+}
+
+/** Thử tải lại file cho các design Pink đang rỗng. */
+export async function retryPinkFiles(_p: State, _f: FormData): Promise<State> {
+  await requireUser(["ADMIN", "SUBADMIN", "FULFILL"]);
+  const { retryEmptyPink } = await import("@/lib/designreq");
+  const n = await retryEmptyPink();
+  revalidatePath("/admin/pinkdesign");
+  revalidatePath("/designs", "layout");
+  return { ok: n ? `Đã thử tải lại ${n} design từ PinkDesign. Xem lỗi (nếu có) ở danh sách yêu cầu.` : "Không có design Pink nào đang thiếu file." };
 }

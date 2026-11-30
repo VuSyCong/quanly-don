@@ -39,6 +39,22 @@ export function tokens(title: string | null | undefined): string[] {
   return [...new Set(words)];
 }
 
+/** Mọi từ của tiêu đề (kể cả từ chung), dùng để phân định khi nhiều design cùng điểm. */
+export function allWords(title: string | null | undefined): string[] {
+  if (!title) return [];
+  return [
+    ...new Set(
+      title
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, " ")
+        .split(" ")
+        .filter(Boolean),
+    ),
+  ];
+}
+
 /** Độ giống (0–100) theo hệ số Dice trên tập từ. */
 export function similarity(a: string[], b: string[]) {
   if (!a.length || !b.length) return 0;
@@ -47,7 +63,7 @@ export function similarity(a: string[], b: string[]) {
   return Math.round((200 * common) / (a.length + b.length));
 }
 
-type LibEntry = { designId: string; tokens: string[] };
+type LibEntry = { designId: string; tokens: string[]; words: string[] };
 type ImgEntry = { designId: string; hash: string };
 type TitleIndex = { entries: LibEntry[]; byToken: Map<string, number[]> };
 type Library = { titles: TitleIndex; images: ImgEntry[]; cfg: MatchSettings };
@@ -118,14 +134,15 @@ async function loadTitles(): Promise<LibEntry[]> {
       .where(and(eq(designs.status, "ACTIVE"), isNull(designs.forOrderId))),
   ]);
   return [
-    ...ds.map((d) => ({ designId: d.id, tokens: tokens(d.title) })),
-    ...its.filter((i) => i.title).map((i) => ({ designId: i.designId, tokens: tokens(i.title) })),
+    ...ds.map((d) => ({ designId: d.id, tokens: tokens(d.title), words: allWords(d.title) })),
+    ...its.filter((i) => i.title).map((i) => ({ designId: i.designId, tokens: tokens(i.title), words: allWords(i.title) })),
   ];
 }
 
 /** Điểm giống tiêu đề cao nhất của từng design (chỉ xét design có chung ít nhất 1 từ). */
-function titleScores(title: string, lib: TitleIndex, rejected: string[]) {
+function titleScores(title: string, lib: TitleIndex, rejected: string[], wordScore?: Map<string, number>) {
   const t = tokens(title);
+  const w = allWords(title);
   const m = new Map<string, number>();
   const cand = new Set<number>();
   for (const w of t) for (const i of lib.byToken.get(w) ?? []) cand.add(i);
@@ -134,6 +151,10 @@ function titleScores(title: string, lib: TitleIndex, rejected: string[]) {
     if (rejected.includes(e.designId)) continue;
     const score = similarity(t, e.tokens);
     if (score > (m.get(e.designId) ?? -1)) m.set(e.designId, score);
+    if (wordScore) {
+      const ws = similarity(w, e.words);
+      if (ws > (wordScore.get(e.designId) ?? -1)) wordScore.set(e.designId, ws);
+    }
   }
   return m;
 }
@@ -161,11 +182,20 @@ const best = (m: Map<string, number>) => {
  * tiêu đề ≥ ngưỡng mạnh → gợi ý; tiêu đề ≥ ngưỡng yếu và ảnh cùng design ≥ ngưỡng ảnh → gợi ý; ảnh ≥ ngưỡng ảnh → gợi ý.
  */
 function suggest(item: { title: string; imageHash: string | null; rejectedDesignIds: string[] }, lib: Library) {
-  const ts = titleScores(item.title, lib.titles, item.rejectedDesignIds);
+  const ws = new Map<string, number>();
+  const ts = titleScores(item.title, lib.titles, item.rejectedDesignIds, ws);
   const is = imageScores(item.imageHash, lib.images, item.rejectedDesignIds);
   const { titleStrong, titleWeak, image } = lib.cfg;
   const bt = best(ts);
-  if (bt && bt.score >= titleStrong) return { designId: bt.designId, title: bt.score, image: is.get(bt.designId) ?? null };
+  if (bt && bt.score >= titleStrong) {
+    // Nhiều design điểm ngang nhau (thư viện có nhiều mẫu cùng tên): xếp theo ảnh giống, rồi độ giống cả câu (kể cả từ chung)
+    const near = [...ts].filter(([, v]) => v >= bt.score - 3).map(([id]) => id);
+    near.sort((a, b) => (is.get(b) ?? 0) - (is.get(a) ?? 0) || (ws.get(b) ?? 0) - (ws.get(a) ?? 0) || (ts.get(b) ?? 0) - (ts.get(a) ?? 0));
+    const top = near[0];
+    const sure = (is.get(top) ?? 0) >= image || (ws.get(top) ?? 0) === 100;
+    const candidates = near.length > 1 && !sure ? near.slice(0, 8) : null;
+    return { designId: top, title: ts.get(top)!, image: is.get(top) ?? null, candidates };
+  }
   // Tiêu đề lưng chừng: cần ảnh xác nhận cùng design
   let combo: { designId: string; title: number; image: number } | null = null;
   for (const [designId, t] of ts) {
@@ -222,6 +252,7 @@ export async function matchOrder(orderId: string, lib?: Library) {
     let designId = it.designId;
     let score = it.matchScore;
     let imgScore: number | null = matchType === "POSSIBLE" ? it.matchImageScore : null;
+    let candidates: string[] | null = matchType === "POSSIBLE" ? (it.matchCandidates ?? null) : null;
     // Giữ nguyên ghép do người làm (xác nhận / design riêng của đơn) nếu design còn tồn tại
     const keep = (matchType === "CONFIRMED" || matchType === "ORDER") && designId;
     if (!keep) {
@@ -238,16 +269,24 @@ export async function matchOrder(orderId: string, lib?: Library) {
           designId = sg.designId;
           score = sg.title;
           imgScore = sg.image;
+          candidates = "candidates" in sg ? (sg.candidates ?? null) : null;
         } else {
           matchType = "NONE";
           designId = null;
           score = null;
         }
       }
-      if (matchType !== it.matchType || designId !== it.designId || score !== it.matchScore || imgScore !== it.matchImageScore) {
+      if (matchType !== "POSSIBLE") candidates = null;
+      if (
+        matchType !== it.matchType ||
+        designId !== it.designId ||
+        score !== it.matchScore ||
+        imgScore !== it.matchImageScore ||
+        JSON.stringify(candidates) !== JSON.stringify(it.matchCandidates ?? null)
+      ) {
         await db
           .update(orderItems)
-          .set({ matchType, designId, matchScore: score, matchImageScore: imgScore })
+          .set({ matchType, designId, matchScore: score, matchImageScore: imgScore, matchCandidates: candidates })
           .where(eq(orderItems.id, it.id));
       }
     }

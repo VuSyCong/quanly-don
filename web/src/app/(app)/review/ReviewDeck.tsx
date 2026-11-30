@@ -21,6 +21,7 @@ export type Card = {
   shirtColor: string | null;
   shirtHex: string | null;
   notes: string[];
+  candidates?: { designId: string; title: string; preview: string | null; full: string | null }[];
 };
 
 type Result = "yes" | "no" | "skip";
@@ -38,6 +39,9 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
   const [err, setErr] = useState("");
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const card = cards[i];
+  const [pick, setPick] = useState<Record<string, string>>({});
+  const cands = card?.candidates && card.candidates.length > 1 ? card.candidates : null;
+  const chosen = card && cands ? (cands.find((c) => c.designId === (pick[card.key] ?? card.designId)) ?? null) : null;
 
   const next = useCallback(() => {
     setAsking(false);
@@ -64,6 +68,7 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
         if (card.kind === "match") {
           if (r === "yes") {
             fd.set("orderItemId", card.orderItemId!);
+            if (chosen) fd.set("designId", chosen.designId);
             await confirmMatch(fd);
           } else {
             fd.set("itemId", card.itemId!);
@@ -90,7 +95,7 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
       }
       setBusy(false);
     },
-    [card, busy, next],
+    [card, busy, next, chosen],
   );
 
   useEffect(() => {
@@ -100,13 +105,14 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
       if (k === "y") act("yes");
       else if (k === "n") act("no");
       else if (k === "s") act("skip");
+      else if (cands && card && /^[1-8]$/.test(e.key) && cands[Number(e.key) - 1]) setPick((p) => ({ ...p, [card.key]: cands[Number(e.key) - 1].designId }));
       else if (e.key === "ArrowLeft") setI((x) => Math.max(0, x - 1));
       else if (e.key === "ArrowRight") act("skip");
       else if (e.key === "Escape") router.push("/orders");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [act, asking, router]);
+  }, [act, asking, router, cands, card]);
 
   const counts = Object.values(done);
   if (!card) {
@@ -142,7 +148,7 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
 
   return (
     <CompareView
-      resetKey={card.key}
+      resetKey={card.key + (chosen?.designId ?? "")}
       heading={card.title}
       topExtra={tabs}
       counter={`${i + 1}/${cards.length}`}
@@ -152,8 +158,36 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
       onClose={() => router.push("/orders")}
       ebayImage={card.imageUrl}
       ebayLabel={card.subtitle}
-      designTitle={card.designTitle}
-      files={card.files.map((f) => ({ label: f.label, preview: f.preview, full: f.full, warnings: f.warnings }))}
+      designTitle={chosen?.title ?? card.designTitle}
+      files={
+        chosen && chosen.designId !== card.designId
+          ? chosen.full
+            ? [{ label: "Mặt trước", preview: chosen.preview, full: chosen.full }]
+            : []
+          : card.files.map((f) => ({ label: f.label, preview: f.preview, full: f.full, warnings: f.warnings }))
+      }
+      designStrip={
+        cands && !done[card.key] ? (
+          <div className="cmpcands">
+            <span className="muted">Có {cands.length} design giống nhau, chọn đúng cái (phím 1–{cands.length}):</span>
+            {cands.map((c, n) => (
+              <button
+                key={c.designId}
+                type="button"
+                className={chosen?.designId === c.designId ? "on" : ""}
+                title={c.title}
+                onClick={() => setPick((p) => ({ ...p, [card.key]: c.designId }))}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {c.preview ? <img src={c.preview} alt="" /> : <span className="muted">—</span>}
+                <span>
+                  {n + 1}. {c.title}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : null
+      }
       shirtColor={card.shirtColor}
       shirtHex={card.shirtHex}
       footer={

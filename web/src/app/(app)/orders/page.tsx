@@ -6,7 +6,7 @@ import { db, schema } from "@/lib/db";
 import type { OrderStatus } from "@/db/schema";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
 import { STATUS_LABEL, money, timeAgo } from "@/lib/format";
-import { MATCH_LABEL, canEditDesigns, matchScoreLabel } from "@/lib/designs";
+import { MATCH_LABEL, canEditDesigns, candidateInfo, matchScoreLabel } from "@/lib/designs";
 import { CAN_SUBMIT, SUPPLIER_NAME, mergeKey, supplierStatusLabel } from "@/lib/fulfill";
 import { catalogForExtension, defaultProductTypeId, resolveVariant, typeLabel } from "@/lib/products";
 import { fileUrl, positionsLabel } from "@/lib/storage";
@@ -217,6 +217,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     if (f && f.costProduction !== null) pageCost += (f.costProduction ?? 0) + (f.costShipping ?? 0) + (f.costTax ?? 0);
   }
 
+  // Design ứng viên (nhiều design giống nhau) để người xác nhận chọn
+  const cand = await candidateInfo(rows.flatMap((o) => o.items.flatMap((it) => (it.matchType === "POSSIBLE" ? (it.matchCandidates ?? []) : []))));
   // Dữ liệu cho khung so sánh mẫu eBay | design (theo thứ tự trên trang)
   const compare: CompareEntry[] = rows.flatMap((o) =>
     o.items.map((it) => {
@@ -239,6 +241,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         shirtColor: it.color,
         shirtHex: colorHex(it.color),
         personalizationText: o.personalizationText,
+        candidates: it.matchType === "POSSIBLE" ? (it.matchCandidates ?? []).map((id) => cand.get(id)).filter((x) => !!x) : undefined,
       };
     }),
   );
@@ -510,6 +513,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   </td>
                   <td>
                     {statusBadge(o, true)}
+                    {(() => {
+                      const n = Math.max(0, ...o.items.map((it) => (it.matchType === "POSSIBLE" ? (it.matchCandidates?.length ?? 0) : 0)));
+                      return n > 1 ? <div className="small" style={{ marginTop: 4 }}><span className="badge warn">{n} design giống, cần chọn</span></div> : null;
+                    })()}
                     {o.holdReason && <div className="muted small">{o.holdReason}</div>}
                     {(() => {
                       const rs = o.fulfillments.filter((x) => x.kind !== "ORIGINAL" && x.externalId);

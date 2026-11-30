@@ -24,6 +24,8 @@ export type CompareEntry = {
   shirtColor: string | null;
   shirtHex: string | null;
   personalizationText: string | null;
+  // Nhiều design giống ngang nhau: cho người xác nhận chọn
+  candidates?: { designId: string; title: string; preview: string | null; full: string | null }[];
 };
 
 /** Ảnh eBay cỡ lớn: đổi s-l140 / s-l300… thành s-l1600. */
@@ -78,6 +80,7 @@ export function CompareView(props: {
   shirtColor: string | null;
   shirtHex: string | null;
   footer: React.ReactNode;
+  designStrip?: React.ReactNode;
 }) {
   const [bg, setBg] = useState<Bg>("shirt");
   const [zoomL, setZoomL] = useState(false);
@@ -154,6 +157,7 @@ export function CompareView(props: {
               Trắng
             </button>
           </div>
+          {props.designStrip}
           {f?.warnings && f.warnings.length > 0 && (
             <div className="cmpwarn">
               {f.warnings.map((w) => (
@@ -192,7 +196,10 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [pick, setPick] = useState<Record<string, string>>({});
   const e = idx === null ? null : entries[idx];
+  const cands = e?.candidates && e.candidates.length > 1 ? e.candidates : null;
+  const chosen = e && cands ? (cands.find((c) => c.designId === (pick[e.key] ?? e.designId)) ?? null) : null;
 
   useEffect(() => {
     const open = (ev: Event) => {
@@ -232,6 +239,7 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
       try {
         if (mode === "match") {
           fd.set("orderItemId", e.key);
+          if (yes && chosen) fd.set("designId", chosen.designId);
           await (yes ? confirmMatch(fd) : rejectMatch(fd));
           setDone((d) => ({ ...d, [e.key]: yes ? "Đã xác nhận đúng" : "Đã bỏ gợi ý" }));
         } else if (mode === "check" && e.designId) {
@@ -275,18 +283,25 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
       else if (ev.key === "ArrowRight") go(1);
       else if (ev.key === "ArrowLeft") go(-1);
       else if (ev.key.toLowerCase() === "y") act(true);
+      else if (cands && /^[1-8]$/.test(ev.key) && e && cands[Number(ev.key) - 1]) setPick((p) => ({ ...p, [e.key]: cands[Number(ev.key) - 1].designId }));
       else if (ev.key.toLowerCase() === "n") act(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [idx, go, act]);
+  }, [idx, go, act, cands, e]);
 
   if (!e) return null;
-  const files: ViewFile[] = e.designFull ? [{ label: "Mặt trước", preview: e.designPreview, full: e.designFull }] : [];
+  const files: ViewFile[] = chosen
+    ? chosen.full
+      ? [{ label: "Mặt trước", preview: chosen.preview, full: chosen.full }]
+      : []
+    : e.designFull
+      ? [{ label: "Mặt trước", preview: e.designPreview, full: e.designFull }]
+      : [];
 
   return (
     <CompareView
-      resetKey={e.key}
+      resetKey={e.key + (chosen?.designId ?? "")}
       heading={<>Đơn {e.ebayOrderId} · {e.title}</>}
       counter={`${idx! + 1}/${entries.length}`}
       onPrev={() => go(-1)}
@@ -296,8 +311,30 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
       onClose={() => setIdx(null)}
       ebayImage={e.ebayImage}
       ebayLabel={e.variation}
-      designTitle={e.designTitle}
+      designTitle={chosen?.title ?? e.designTitle}
       files={files}
+      designStrip={
+        mode === "match" && cands && !done[e.key] ? (
+          <div className="cmpcands">
+            <span className="muted">Có {cands.length} design giống nhau, chọn đúng cái (phím 1–{cands.length}):</span>
+            {cands.map((c, i) => (
+              <button
+                key={c.designId}
+                type="button"
+                className={chosen?.designId === c.designId ? "on" : ""}
+                title={c.title}
+                onClick={() => setPick((p) => ({ ...p, [e.key]: c.designId }))}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {c.preview ? <img src={c.preview} alt="" /> : <span className="muted">—</span>}
+                <span>
+                  {i + 1}. {c.title}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : null
+      }
       shirtColor={e.shirtColor}
       shirtHex={e.shirtHex}
       footer={

@@ -1,10 +1,12 @@
 // Gửi yêu cầu làm design sang PinkDesign, nhận design về để fulfill kiểm tra, báo lại kết quả kiểm tra.
-import { and, eq, inArray, isNotNull, notInArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 import { logActivity } from "./auth";
 import { commentTask, createTask, getTask, PinkError, setTaskStatus, type PinkTask } from "./pink";
 import { getPinkSettings, savePinkSettings } from "./settings";
 import { fetchDesignFromLink } from "./remote";
+import { driveFolderId, listDesignFiles, positionFromName } from "./drivefolder";
+import sharp from "sharp";
 import { removeUpload, saveDesignFile } from "./storage";
 import { setDesignItemIds } from "./designs";
 import { matchOrder } from "./matching";
@@ -116,18 +118,38 @@ function fileLinks(t: PinkTask) {
   return [...new Set(list.filter(Boolean))];
 }
 
-function positionFor(name: string, i: number) {
-  if (/back|sau|mat-?sau/i.test(name)) return "BACK";
-  if (/sleeve|tay/i.test(name)) return "OTHER";
-  return i === 0 ? "FRONT" : i === 1 ? "BACK" : "OTHER";
-}
-
+/**
+ * Tải toàn bộ file design từ các link (link file, hoặc link thư mục Drive → lấy các file ảnh bên trong).
+ * Vị trí in đoán theo tên file; file không đoán được lần lượt nhận Mặt trước, Mặt sau, Khác.
+ * Lỗi bất kỳ → ném lỗi, chưa ghi gì.
+ */
 async function downloadAll(designId: string, links: string[]) {
-  const rows = [];
-  for (let i = 0; i < links.length; i++) {
-    const f = await fetchDesignFromLink(links[i]);
-    rows.push(await saveDesignFile(designId, f, positionFor(f.name, i)));
+  const jobs: { url: string; name?: string }[] = [];
+  for (const link of links) {
+    const folder = driveFolderId(link);
+    if (folder) for (const e of await listDesignFiles(folder)) jobs.push({ url: `https://drive.google.com/file/d/${e.id}/view`, name: e.name });
+    else jobs.push({ url: link });
   }
+  const got: { file: File; name: string; width: number }[] = [];
+  for (const j of jobs) {
+    const file = await fetchDesignFromLink(j.url);
+    const meta = await sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: false }).metadata().catch(() => null);
+    got.push({ file, name: j.name ?? file.name, width: meta?.width ?? 0 });
+  }
+  // Có file in thật (≥ 1500px) thì bỏ các ảnh nhỏ (ảnh xem trước)
+  const files = got.some((g) => g.width >= 1500) ? got.filter((g) => g.width >= 1500 || !g.width) : got;
+  const used = new Set<string>();
+  const pos: (string | null)[] = files.map((f) => {
+    const p = positionFromName(f.name);
+    if (p && !used.has(p)) {
+      used.add(p);
+      return p;
+    }
+    return null;
+  });
+  const free = ["FRONT", "BACK", "SLEEVE_L", "SLEEVE_R"].filter((p) => !used.has(p));
+  const rows = [];
+  for (let i = 0; i < files.length; i++) rows.push(await saveDesignFile(designId, files[i].file, pos[i] ?? free.shift() ?? "OTHER"));
   return rows;
 }
 
@@ -151,19 +173,24 @@ export async function applyPinkTask(t: PinkTask) {
   const links = fileLinks(t);
   if (!["inreview", "done"].includes(t.task_status ?? "") || !links.length) return;
   const prevLinks = ((req.raw as { files?: string[] } | null)?.files ?? []).join("|");
+  const existing = req.designId ? await db.query.designs.findFirst({ where: eq(designs.id, req.designId), with: { files: true } }) : null;
 
   try {
-    if (!req.designId) {
+    if (!existing) {
+      // Tải file trước, được hết rồi mới tạo design (tránh design rỗng)
+      const newId = crypto.randomUUID();
+      const rows = await downloadAll(newId, links);
       const [d] = await db
         .insert(designs)
         .values({
+          id: newId,
           title: req.title.slice(0, 300),
           note: `PinkDesign ${req.refId}`,
           status: "CHECKING",
           forOrderId: req.personalized ? req.forOrderId : null,
         })
         .returning();
-      for (const row of await downloadAll(d.id, links)) await db.insert(designFiles).values(row);
+      for (const row of rows) await db.insert(designFiles).values(row);
       if (!req.personalized && req.itemId) await setDesignItemIds(d.id, [req.itemId]);
       await db
         .update(designRequests)
@@ -179,10 +206,9 @@ export async function applyPinkTask(t: PinkTask) {
         await matchOrder(it.orderId);
       }
       await logActivity(null, "pink_design_received", d.id, { refId: req.refId });
-    } else if (links.join("|") !== prevLinks) {
-      // Bản sửa sau khi trả lại: thay file, chờ kiểm tra lại
-      const d = await db.query.designs.findFirst({ where: eq(designs.id, req.designId), with: { files: true } });
-      if (!d) return;
+    } else if (links.join("|") !== prevLinks || existing.files.length === 0) {
+      // Bản sửa sau khi trả lại (hoặc lần trước tải lỗi): thay file, chờ kiểm tra lại
+      const d = existing;
       const fresh = await downloadAll(d.id, links);
       for (const f of d.files) {
         await removeUpload(f.storagePath);
@@ -246,4 +272,34 @@ export async function syncPink(source: string) {
   const result = `${source}: cập nhật ${ok} task${fail ? `, lỗi ${fail}` : ""}`;
   await savePinkSettings({ lastSyncAt: new Date().toISOString(), lastSyncResult: result });
   return { ok, fail, result };
+}
+
+
+/** Thử tải lại file cho các yêu cầu Pink đã có link nhưng design chưa có file (lần trước lỗi, link thư mục…). */
+export async function retryEmptyPink() {
+  const s = await getPinkSettings();
+  if (!s.token) return 0;
+  // Dọn design rỗng do lỗi cũ tạo ra (không gắn với yêu cầu hay đơn nào)
+  await db.execute(sql`
+    delete from designs d
+    where d.note like 'PinkDesign %'
+      and not exists (select 1 from design_files f where f.design_id = d.id)
+      and not exists (select 1 from design_requests r where r.design_id = d.id)
+      and not exists (select 1 from order_items i where i.design_id = d.id)`);
+  const rows = await db.execute<{ ref_id: string }>(sql`
+    select r.ref_id from design_requests r
+    left join designs d on d.id = r.design_id
+    where r.ref_id is not null and r.status in ('inreview', 'done', 'needfix')
+      and (r.design_id is null or not exists (select 1 from design_files f where f.design_id = d.id))
+      and r.created_at > now() - interval '60 days'`);
+  let n = 0;
+  for (const r of rows) {
+    try {
+      await applyPinkTask(await getTask(r.ref_id));
+      n++;
+    } catch (e) {
+      await db.update(designRequests).set({ error: (e as Error).message }).where(eq(designRequests.refId, r.ref_id));
+    }
+  }
+  return n;
 }

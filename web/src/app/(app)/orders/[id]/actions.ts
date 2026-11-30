@@ -25,7 +25,16 @@ async function itemFromForm(formData: FormData) {
 /** Đồng ý design gợi ý (tiêu đề giống): gắn Item ID vào design để lần sau khớp chắc chắn. */
 export async function confirmMatch(formData: FormData) {
   const { user, item } = await itemFromForm(formData);
-  if (!item || !item.designId) return;
+  if (!item) return;
+  // Chọn một design khác trong danh sách ứng viên
+  const chosen = String(formData.get("designId") ?? "");
+  if (chosen && chosen !== item.designId) {
+    const d = await db.query.designs.findFirst({ where: eq(schema.designs.id, chosen), columns: { id: true } });
+    if (!d) return;
+    await db.update(orderItems).set({ designId: chosen }).where(eq(orderItems.id, item.id));
+    item.designId = chosen;
+  }
+  if (!item.designId) return;
   if (item.order.personalized) {
     await db.update(orderItems).set({ matchType: "ORDER" }).where(eq(orderItems.id, item.id));
     await matchOrder(item.orderId);

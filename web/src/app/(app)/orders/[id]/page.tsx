@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
 import { STATUS_LABEL, money } from "@/lib/format";
-import { MATCH_LABEL, canEditDesigns, matchScoreLabel } from "@/lib/designs";
+import { MATCH_LABEL, canEditDesigns, candidateInfo, matchScoreLabel } from "@/lib/designs";
 import { POSITIONS, fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne, unlinkDesign } from "./actions";
@@ -42,6 +42,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   const activeF = order.fulfillments.find((f) => f.active && f.externalId && f.kind === "ORIGINAL");
   const reships = order.fulfillments.filter((f) => f.kind !== "ORIGINAL" && f.externalId);
   const lastError = order.fulfillments.find((f) => !f.active && f.error && f.kind === "ORIGINAL");
+  const cand = await candidateInfo(order.items.flatMap((it) => (it.matchType === "POSSIBLE" ? (it.matchCandidates ?? []) : [])));
   const compare: CompareEntry[] = order.items.map((it) => {
     const df = it.design?.files.find((x) => x.position === "FRONT") ?? it.design?.files[0];
     return {
@@ -62,6 +63,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
       shirtColor: it.color,
       shirtHex: colorHex(it.color),
       personalizationText: order.personalizationText,
+      candidates: it.matchType === "POSSIBLE" ? (it.matchCandidates ?? []).map((id) => cand.get(id)).filter((x) => !!x) : undefined,
     };
   });
   const cents = (n: number | null) => (n === null || n === undefined ? "—" : `$${(n / 100).toFixed(2)}`);

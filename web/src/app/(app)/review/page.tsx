@@ -3,7 +3,7 @@ import { originalUrl } from "@/lib/filecache";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
-import { DESIGN_EDITORS, matchScoreLabel } from "@/lib/designs";
+import { DESIGN_EDITORS, matchScoreLabel, candidateInfo } from "@/lib/designs";
 import { PRE_PRODUCTION } from "@/lib/matching";
 import { POSITIONS, fileUrl, type DesignChecks } from "@/lib/storage";
 import { colorHex } from "@/lib/colors";
@@ -28,6 +28,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
         score: orderItems.matchScore,
         imgScore: orderItems.matchImageScore,
         designId: orderItems.designId,
+        candidates: orderItems.matchCandidates,
         ebayOrderId: orders.ebayOrderId,
       })
       .from(orderItems)
@@ -50,6 +51,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     const ds = designIds.length
       ? await db.query.designs.findMany({ where: inArray(designs.id, designIds), with: { files: true } })
       : [];
+    const cand = await candidateInfo(items.flatMap((i) => i.candidates ?? []));
     for (const g of groups.values()) {
       const it = g[0];
       const d = ds.find((x) => x.id === it.designId);
@@ -72,6 +74,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
         })),
         shirtColor: it.color,
         shirtHex: colorHex(it.color),
+        candidates: (it.candidates ?? []).map((id) => cand.get(id)).filter((x) => !!x),
         notes: [],
       });
     }
@@ -81,7 +84,8 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       orderBy: [asc(designs.createdAt)],
       with: { files: true, creator: { columns: { name: true } } },
     });
-    for (const d of ds) {
+    // Design chưa có file (đang chờ tải lại) thì chưa đưa vào duyệt
+    for (const d of ds.filter((x) => x.files.length > 0)) {
       const used = await db
         .select({ ebayOrderId: orders.ebayOrderId, text: orders.personalizationText, color: orderItems.color, imageUrl: orderItems.imageUrl, title: orderItems.title })
         .from(orderItems)

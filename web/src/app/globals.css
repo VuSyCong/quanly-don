@@ -464,3 +464,10 @@ table.orders .badge.solid { font-size: 11.5px; padding: 4px 9px; }
 .tchip { font-size: 11.5px; font-weight: 800; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--input-line); background: var(--surface); color: var(--ink); text-transform: uppercase; letter-spacing: .03em; line-height: 1.4; }
 .tchip.pt { background: var(--accent-bg); color: var(--accent-ink); border-color: transparent; text-transform: none; letter-spacing: 0; font-weight: 700; }
 html.dark .thumb.faded { opacity: .5; }
+.cmpcands { display: flex; gap: 8px; align-items: center; padding: 8px 12px; overflow-x: auto; background: #1d2027; border-bottom: 1px solid rgba(255,255,255,.08); }
+.cmpcands > .muted { color: #c9cdd4; font-size: 12.5px; white-space: nowrap; }
+.cmpcands button { display: flex; align-items: center; gap: 6px; height: 46px; padding: 3px 8px 3px 3px; border-radius: 8px; border: 1px solid rgba(255,255,255,.2); background: transparent; color: #fff; cursor: pointer; font: inherit; font-size: 12px; max-width: 240px; flex: none; }
+.cmpcands button.on { border-color: #6d95ff; background: rgba(109,149,255,.18); }
+.cmpcands button img { width: 38px; height: 38px; object-fit: contain; background: repeating-conic-gradient(#3a3f4a 0% 25%, #2a2e36 0% 50%) 50% / 8px 8px; border-radius: 5px; }
+.cmpcands button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmppane { min-width: 0; }

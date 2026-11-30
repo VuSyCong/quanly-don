@@ -173,6 +173,8 @@ export const orderItems = pgTable(
     imageHash: text("image_hash"),
     // Các design fulfill đã bấm "Không phải" để không gợi ý lại
     rejectedDesignIds: text("rejected_design_ids").array().notNull().default([]),
+    // Nhiều design giống nhau ngang ngửa: danh sách để người xác nhận chọn (designId)
+    matchCandidates: jsonb("match_candidates").$type<string[]>(),
     // Phôi, màu, size để đi đơn (seller chọn lúc Get, fulfill sửa được)
     productTypeId: text("product_type_id").references(() => productTypes.id, { onDelete: "set null" }),
     color: text("color"),
