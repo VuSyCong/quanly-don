@@ -94,3 +94,33 @@ export async function saveAssignments(formData: FormData) {
   await logActivity(actor.id, "fulfill_assign", fulfillId, { sellerIds });
   revalidatePath("/admin/users");
 }
+
+/** Đổi vai trò một người dùng (không đổi được của chính mình). */
+export async function changeRole(_prev: State, formData: FormData): Promise<State> {
+  const actor = await requireUser(["ADMIN", "SUBADMIN"]);
+  const target = await findUser(String(formData.get("userId")));
+  const parsed = z.enum(["ADMIN", "SUBADMIN", "SELLER", "FULFILL", "DESIGNER"]).safeParse(formData.get("role"));
+  if (!target || !parsed.success) return { error: "Dữ liệu không hợp lệ." };
+  const role = parsed.data;
+  if (target.id === actor.id) return { error: "Không tự đổi vai trò của chính mình." };
+  if (!canManageRole(actor.role, target.role) || !canManageRole(actor.role, role)) return { error: "Bạn không có quyền đổi sang vai trò này." };
+  if (role === target.role) return { ok: "Vai trò không đổi." };
+  if (target.role === "SELLER") {
+    const accs = await db.select({ name: schema.ebayAccounts.name }).from(schema.ebayAccounts).where(eq(schema.ebayAccounts.sellerId, target.id));
+    if (accs.length)
+      return {
+        error: `${target.name} đang có ${accs.length} acc eBay (${accs
+          .slice(0, 3)
+          .map((a) => a.name)
+          .join(", ")}${accs.length > 3 ? "…" : ""}). Chuyển các acc sang seller khác ở trang Seller và acc eBay trước.`,
+      };
+  }
+  await db.transaction(async (tx) => {
+    if (target.role === "FULFILL") await tx.delete(fulfillAssignments).where(eq(fulfillAssignments.fulfillId, target.id));
+    if (target.role === "SELLER") await tx.delete(fulfillAssignments).where(eq(fulfillAssignments.sellerId, target.id));
+    await tx.update(users).set({ role }).where(eq(users.id, target.id));
+  });
+  await logActivity(actor.id, "user_role_change", target.id, { from: target.role, to: role });
+  revalidatePath("/admin/users");
+  return { ok: `Đã đổi ${target.name} sang vai trò mới.` };
+}

@@ -171,12 +171,12 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                     </span>
                   </div>
 
-                  {it.designRequest && (
+                  {it.designRequest && !(it.designId && ["EXACT", "CONFIRMED", "ORDER"].includes(it.matchType)) && (
                     <div className="muted">
                       PinkDesign task <strong>{it.designRequest.refId}</strong> ·{" "}
                       {PINK_STATUS_LABEL[it.designRequest.status ?? ""] ?? it.designRequest.status}
                       {it.designRequest.amount ? ` · phí $${it.designRequest.amount}` : ""}
-                      {it.designRequest.error && <span className="badge bad">{it.designRequest.error}</span>}
+                      {it.designRequest.error && it.designRequest.status !== "cancelled" && <span className="badge bad">{it.designRequest.error}</span>}
                     </div>
                   )}
                   <div className="row" style={{ gap: 6 }}>

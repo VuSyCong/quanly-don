@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { createUser, resetPassword } from "./actions";
+import { useActionToast } from "@/components/Toast";
+import { changeRole, createUser, resetPassword } from "./actions";
 
 export function CreateUserForm({ allowAdminRoles }: { allowAdminRoles: boolean }) {
   const [state, action, pending] = useActionState(createUser, undefined);
@@ -49,6 +50,47 @@ export function ResetPasswordForm({ id }: { id: string }) {
       </button>
       {state?.error && <span className="badge bad">{state.error}</span>}
       {state?.ok && <span className="badge good">{state.ok}</span>}
+    </form>
+  );
+}
+
+const ROLE_OPTS: [string, string][] = [
+  ["ADMIN", "Admin"],
+  ["SUBADMIN", "Admin phụ"],
+  ["SELLER", "Seller"],
+  ["FULFILL", "Fulfill"],
+  ["DESIGNER", "Designer"],
+];
+
+/** Ô đổi vai trò: chọn vai trò mới rồi bấm Đổi (có hỏi xác nhận). */
+export function RoleForm({ userId, name, role, allowAdminRoles }: { userId: string; name: string; role: string; allowAdminRoles: boolean }) {
+  const [state, action, pending] = useActionState(changeRole, undefined);
+  useActionToast(state);
+  const opts = ROLE_OPTS.filter(([v]) => allowAdminRoles || !["ADMIN", "SUBADMIN"].includes(v) || v === role);
+  return (
+    <form
+      action={action}
+      className="row"
+      style={{ gap: 6, flexWrap: "nowrap" }}
+      onSubmit={(e) => {
+        const sel = (e.currentTarget.elements.namedItem("role") as HTMLSelectElement).value;
+        if (sel === role) return e.preventDefault();
+        const label = ROLE_OPTS.find(([v]) => v === sel)?.[1];
+        if (!window.confirm(`Đổi vai trò của ${name} sang ${label}? Quyền mới có hiệu lực ngay.`)) e.preventDefault();
+      }}
+    >
+      <input type="hidden" name="userId" value={userId} />
+      <select name="role" defaultValue={role} style={{ height: 32, width: "auto" }} aria-label={`Vai trò của ${name}`}>
+        {opts.map(([v, t]) => (
+          <option key={v} value={v}>
+            {t}
+          </option>
+        ))}
+      </select>
+      <button className="btn small secondary" disabled={pending}>
+        Đổi
+      </button>
+      {state?.error && <span className="badge bad" style={{ whiteSpace: "normal" }}>{state.error}</span>}
     </form>
   );
 }

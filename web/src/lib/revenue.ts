@@ -84,7 +84,7 @@ export async function designCostRows(f: Filter) {
                (select o.account_id from order_items i join orders o on o.id = i.order_id where i.item_id = d.item_id order by o.created_at limit 1)
              ) as acc
       from design_requests d
-      where d.amount is not null and ${inRange(sql`d.created_at`, f)}
+      where d.amount is not null and coalesce(d.status, '') <> 'cancelled' and ${inRange(sql`d.created_at`, f)}
     ) r
     where ${f.accountIds ? accCond(f, sql`r.acc`) : sql`true`}
     group by 1, 2`);

@@ -257,7 +257,7 @@ export async function syncPink(source: string) {
   const rows = await db
     .select({ refId: designRequests.refId })
     .from(designRequests)
-    .where(and(isNotNull(designRequests.refId), notInArray(designRequests.status, ["done", "archived"])));
+    .where(and(isNotNull(designRequests.refId), notInArray(designRequests.status, ["done", "archived", "cancelled"])));
   let ok = 0;
   let fail = 0;
   for (const r of rows) {
@@ -265,6 +265,11 @@ export async function syncPink(source: string) {
       await applyPinkTask(await getTask(r.refId!));
       ok++;
     } catch (e) {
+      if (pinkTaskGone(e)) {
+        await markPinkCanceled(r.refId!);
+        ok++;
+        continue;
+      }
       fail++;
       await db.update(designRequests).set({ error: (e as Error).message, lastSyncAt: new Date() }).where(eq(designRequests.refId, r.refId!));
     }
@@ -298,8 +303,47 @@ export async function retryEmptyPink() {
       await applyPinkTask(await getTask(r.ref_id));
       n++;
     } catch (e) {
+      if (pinkTaskGone(e)) {
+        await markPinkCanceled(r.ref_id);
+        continue;
+      }
       await db.update(designRequests).set({ error: (e as Error).message }).where(eq(designRequests.refId, r.ref_id));
     }
   }
   return n;
+}
+
+
+/** Pink trả "task not found" (task đã bị xoá/huỷ bên Pink). */
+export function pinkTaskGone(e: unknown) {
+  return e instanceof PinkError && (e.status === 404 || /not\s*found/i.test(e.message));
+}
+
+/**
+ * Task Pink đã bị huỷ/xoá: ghi "Pink đã huỷ task", ngừng đồng bộ.
+ * Sản phẩm chưa có design thì bỏ liên kết với task, đơn quay về "Chưa có design" để gửi lại hoặc làm cách khác.
+ */
+export async function markPinkCanceled(refId: string) {
+  const req = await db.query.designRequests.findFirst({ where: eq(designRequests.refId, refId) });
+  if (!req) return;
+  await db.update(designRequests).set({ status: "cancelled", error: null, lastSyncAt: new Date() }).where(eq(designRequests.id, req.id));
+  const items = await db.select().from(orderItems).where(eq(orderItems.designRequestId, req.id));
+  for (const it of items) {
+    if (it.designId && ["EXACT", "CONFIRMED", "ORDER"].includes(it.matchType)) continue;
+    await db.update(orderItems).set({ designRequestId: null }).where(eq(orderItems.id, it.id));
+    const o = await db.query.orders.findFirst({ where: eq(orders.id, it.orderId), columns: { status: true } });
+    if (o?.status === "DESIGNING") await db.update(orders).set({ status: "NO_DESIGN" }).where(eq(orders.id, it.orderId));
+    await matchOrder(it.orderId);
+  }
+  await logActivity(null, "pink_task_gone", req.id, { refId });
+}
+
+/** Chuyển các yêu cầu đang mang lỗi "task not found" sang trạng thái đã huỷ. */
+export async function fixGonePinkTasks() {
+  const rows = await db
+    .select({ refId: designRequests.refId })
+    .from(designRequests)
+    .where(and(isNotNull(designRequests.refId), sql`${designRequests.error} ilike '%not found%'`));
+  for (const r of rows) await markPinkCanceled(r.refId!);
+  return rows.length;
 }

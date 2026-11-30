@@ -65,6 +65,9 @@ export function startupRematch() {
       // Phiên nhập design đang chạy dở trước khi khởi động lại → chạy tiếp
       const { kickImportWorker } = await import("./importer");
       kickImportWorker();
+      // Task Pink đã bị xoá bên Pink (lỗi "task not found") → ghi là đã huỷ
+      const gone = await (await import("./designreq")).fixGonePinkTasks().catch(() => 0);
+      if (gone) console.log(`Đã chuyển ${gone} task Pink bị xoá sang "Pink đã huỷ task"`);
       // Design Pink lần trước tải lỗi (vd link thư mục Drive) → thử lại
       const { retryEmptyPink } = await import("./designreq");
       const rp = await retryEmptyPink().catch((e) => (console.error("retryEmptyPink", e), 0));

@@ -4,7 +4,7 @@ import { asc } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { saveAssignments, toggleActive } from "./actions";
-import { CreateUserForm, ResetPasswordForm } from "./forms";
+import { CreateUserForm, ResetPasswordForm, RoleForm } from "./forms";
 
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ locked?: string }> }) {
@@ -51,7 +51,13 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                     <strong>{u.name}</strong>
                     <div className="muted">{u.email}</div>
                   </td>
-                  <td>{ROLE_LABEL[u.role]}</td>
+                  <td>
+                    {u.id !== me.id && (me.role === "ADMIN" || ["SELLER", "FULFILL", "DESIGNER"].includes(u.role)) ? (
+                      <RoleForm key={u.id + u.role} userId={u.id} name={u.name} role={u.role} allowAdminRoles={me.role === "ADMIN"} />
+                    ) : (
+                      ROLE_LABEL[u.role]
+                    )}
+                  </td>
                   <td className="muted">
                     {u.role === "SELLER" && `${u.accounts.length} acc eBay`}
                     {u.role === "FULFILL" && `${u.fulfillAssigned.length} seller`}

@@ -83,4 +83,5 @@ export const PINK_STATUS_LABEL: Record<string, string> = {
   needfix: "Đang sửa",
   done: "Xong",
   archived: "Lưu trữ",
+  cancelled: "Pink đã huỷ task",
 };

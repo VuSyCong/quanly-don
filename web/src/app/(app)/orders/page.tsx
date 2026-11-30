@@ -262,7 +262,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   // Gộp trạng thái đơn + nguồn design thành 1 nhãn (solid = tô đặc, dùng ở chế độ Thẻ)
   const statusBadge = (o: (typeof rows)[number], solid = false) => {
     const b = (tone: string, text: string) => <span className={`badge ${tone}${solid ? " solid" : ""}`}>{text}</span>;
-    const reqs = o.items.map((it) => it.designRequest).filter(Boolean);
+    const reqs = o.items.map((it) => it.designRequest).filter((r) => r && r.status !== "cancelled");
     if (reqs.length && ["NO_DESIGN", "DESIGNING", "CHECKING"].includes(o.status)) {
       const err = reqs.some((r) => r!.error);
       const rs = reqs[0]!.status ?? "new";
@@ -617,10 +617,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                                       </span>
                                     )}
                                   </div>
-                                  {it.designRequest && (
+                                  {it.designRequest && !(it.designId && ["EXACT", "CONFIRMED", "ORDER"].includes(it.matchType)) && (
                                     <div className="muted small">
                                       PinkDesign {it.designRequest.refId}: {PINK_STATUS_LABEL[it.designRequest.status ?? ""] ?? it.designRequest.status}
-                                      {it.designRequest.error && <span className="badge bad">{it.designRequest.error}</span>}
+                                      {it.designRequest.error && it.designRequest.status !== "cancelled" && <span className="badge bad">{it.designRequest.error}</span>}
                                     </div>
                                   )}
                                   {editor && it.matchType === "POSSIBLE" && (
