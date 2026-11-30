@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { matchOrder } from "@/lib/matching";
 import { ensureItemHashes } from "@/lib/imagehash";
@@ -110,11 +110,20 @@ export async function POST(req: Request) {
       if (color !== undefined) values.color = color ? await canonicalColor(validTypes.has(productTypeId ?? "") ? productTypeId! : null, color) : null;
       const sz = size || sizeFromVariation(it.variation);
       if (sz) values.size = normalizeSize(sz);
+      // Ảnh đã dùng cho từ 2 listing khác trở lên = ảnh mẫu dùng chung (không phải design) → bỏ
+      const guid = it.imageUrl?.match(/\/g\/([^/]+)\//)?.[1];
+      if (guid) {
+        const [{ n }] = await tx
+          .select({ n: sql<number>`count(distinct ${orderItems.itemId})::int` })
+          .from(orderItems)
+          .where(and(sql`${orderItems.imageUrl} like ${"%/g/" + guid + "/%"}`, ne(orderItems.itemId, it.itemId)));
+        if (n >= 2) values.imageUrl = null;
+      }
       const match = current.find(
         (c) => c.itemId === it.itemId && (c.transactionId ?? null) === (it.transactionId ?? null),
       );
       // Ảnh đổi thì tính lại dấu ảnh
-      if (match && (match.imageUrl ?? null) !== (it.imageUrl ?? null)) values.imageHash = null;
+      if (match && (match.imageUrl ?? null) !== ((values.imageUrl as string | null | undefined) ?? null)) values.imageHash = null;
       if (match) await tx.update(orderItems).set(values).where(eq(orderItems.id, match.id));
       else await tx.insert(orderItems).values({ ...(values as typeof orderItems.$inferInsert), orderId: row.id });
       // Nhớ lựa chọn theo Item ID cho lần sau

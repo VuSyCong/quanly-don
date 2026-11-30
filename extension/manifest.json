@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Quản lý đơn eBay",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Lấy đơn từ eBay Seller Hub về web quản lý đơn.",
   "permissions": ["storage", "clipboardWrite"],
   "host_permissions": ["https://www.ebay.com/*"],

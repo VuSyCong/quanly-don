@@ -212,11 +212,44 @@
     });
   }
 
+  /**
+   * Ảnh chính của listing (ảnh design). Trang đơn chỉ có ảnh của biến thể đã bán,
+   * nhiều listing dùng chung 1 ảnh biến thể (ảnh áo mẫu) nên phải lấy ảnh chính từ trang sản phẩm.
+   */
+  async function listingImage(itemId, avoid) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const res = await fetch(`https://www.ebay.com/itm/${itemId}`, { credentials: "include", signal: ctrl.signal });
+      if (!res.ok) return null;
+      const html = await res.text();
+      const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+      if (og && /ebayimg\.com/.test(og[1])) return og[1];
+      const guidOf = (u) => ((u || "").match(/\/g\/([^/]+)\//) || [])[1];
+      const skip = guidOf(avoid);
+      const all = html.match(/https:\/\/i\.ebayimg\.com\/images\/g\/[^"'\s\\]+?\/s-l\d+\.(?:jpg|png|webp)/g) || [];
+      return all.find((u) => guidOf(u) !== skip) || null;
+    } catch (_) {
+      return null;
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
   btn.addEventListener("click", async () => {
     const order = collect();
     if (!order) return Q.toast("Không đọc được dữ liệu đơn. Hãy tải lại trang rồi bấm lại.", "error", 8000);
     if (!order.items.length) return Q.toast("Không tìm thấy sản phẩm trong đơn.", "error", 8000);
     btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = "Đang đọc ảnh sản phẩm…";
+    await Promise.all(
+      order.items.map(async (it) => {
+        const main = await listingImage(it.itemId, it.imageUrl);
+        if (main) it.imageUrl = main;
+      }),
+    );
+    btn.textContent = label;
     const prep = await Q.api("/api/ext/prepare", {
       pageAccount: order.pageAccount,
       ebayOrderId: order.ebayOrderId,
