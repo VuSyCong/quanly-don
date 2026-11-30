@@ -441,6 +441,7 @@ export async function applyMangoUpdate(fulfillmentId: string, u: { status?: stri
       ...(u.last ? { raw: { ...((f.raw as object) ?? {}), last: u.last } } : {}),
     })
     .where(eq(fulfillments.id, f.id));
+  if (["cancelled", "canceled"].includes(u.status ?? "")) return markSupplierCanceled({ ...f, status: u.status ?? "cancelled" });
   if (f.kind === "ORIGINAL" && !KEEP.includes(f.order.status)) {
     let next: OrderStatus = MANGO_MAP[u.status ?? f.status ?? ""] ?? f.order.status;
     if (u.tracking ?? f.trackingNumber) next = "TRACKED";
@@ -516,7 +517,14 @@ export async function syncFulfillment(fulfillmentId: string) {
   if (f.supplier === "MANGO") return syncMango(f);
   const settings = await getPrintifySettings();
   if (!settings.shopId) throw new Error("Chưa chọn shop Printify.");
-  const p: POrder = await getOrder(settings.shopId, f.externalId);
+  let p: POrder;
+  try {
+    p = await getOrder(settings.shopId, f.externalId);
+  } catch (e) {
+    // Đơn đã bị xoá bên Printify: coi như đã huỷ
+    if (e instanceof PrintifyError && e.status === 404) return markSupplierCanceled(f);
+    throw e;
+  }
   const meta = (f.raw ?? {}) as { lineStart?: number; lineCount?: number; groupSize?: number };
   const all = p.line_items ?? [];
   // Đơn gộp: chỉ tính các dòng sản phẩm của đơn eBay này; ship và thuế chia đều
@@ -543,6 +551,7 @@ export async function syncFulfillment(fulfillmentId: string) {
     })
     .where(eq(fulfillments.id, f.id));
 
+  if (p.status === "canceled") return markSupplierCanceled({ ...f, status: p.status });
   if (f.kind === "ORIGINAL" && !KEEP.includes(f.order.status)) {
     let next: OrderStatus = STATUS_MAP[p.status] ?? f.order.status;
     if (ship?.number) next = "TRACKED";
@@ -591,4 +600,18 @@ export async function activeFulfillmentsOf(orderIds: string[]) {
     .select()
     .from(fulfillments)
     .where(and(inArray(fulfillments.orderId, orderIds), eq(fulfillments.active, true)));
+}
+
+
+/**
+ * Đơn bên supplier đã huỷ (huỷ trên web, trên trang supplier, hoặc bị xoá): ngắt liên kết để đơn eBay
+ * được sửa phôi/màu và đi lại. Đơn eBay chưa giao thì về tab Lỗi ("Đi đơn lại").
+ */
+export async function markSupplierCanceled(f: { id: string; orderId: string; kind: string; status: string | null; order: { status: OrderStatus } }) {
+  await db
+    .update(fulfillments)
+    .set({ status: f.status && /cancel/.test(f.status) ? f.status : "canceled", active: false, error: null, lastSyncAt: new Date() })
+    .where(eq(fulfillments.id, f.id));
+  if (f.kind === "ORIGINAL" && !KEEP.includes(f.order.status) && f.order.status !== "ON_HOLD")
+    await db.update(orders).set({ status: "FAILED" }).where(eq(orders.id, f.orderId));
 }

@@ -48,6 +48,8 @@ export function startupRematch() {
   setTimeout(async () => {
     try {
       await backfillShipBy();
+      // Đơn supplier đã huỷ nhưng còn gắn với đơn eBay → ngắt để sửa phôi/đi lại được
+      await db.execute(sql`update fulfillments set active = false, error = null where active and status in ('canceled', 'cancelled')`);
       // Ngày bán dạng thời điểm cho đơn cũ (lọc doanh thu)
       const rows = await db.select({ id: schema.orders.id, soldDate: schema.orders.soldDate, createdAt: schema.orders.createdAt }).from(schema.orders).where(isNull(schema.orders.soldAt));
       for (const r of rows) await db.update(schema.orders).set({ soldAt: shipRef(r.soldDate, r.createdAt) }).where(eq(schema.orders.id, r.id));
