@@ -56,7 +56,7 @@ export function AddProductType() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), search())}
-              placeholder="Tìm phôi, ví dụ: gildan 5000"
+              placeholder="Tìm phôi (gildan 5000), số Blueprint hoặc dán link Printify"
               style={{ flex: 1 }}
             />
             <button type="button" className="btn secondary" onClick={search} disabled={pending || !q.trim()}>

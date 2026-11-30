@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { logActivity, requireUser } from "@/lib/auth";
-import { blueprints, providers } from "@/lib/printify";
+import { blueprint, blueprints, providers } from "@/lib/printify";
 import { syncVariants } from "@/lib/products";
 import { productionLines, searchProducts } from "@/lib/mango";
 
@@ -14,8 +14,23 @@ const ADMINS = ["ADMIN", "SUBADMIN"] as const;
 export async function searchBlueprints(q: string) {
   await requireUser([...ADMINS]);
   try {
+    // Dán link Printify (…/products/1939/…) hoặc gõ số Blueprint (#1939) → lấy thẳng mẫu đó
+    const direct = q.match(/printify\.com\/app\/products\/(\d+)/i)?.[1] ?? q.trim().match(/^#?(\d{1,6})(?:\s|$)/)?.[1];
+    if (direct) {
+      try {
+        const b = await blueprint(Number(direct));
+        return { hits: [{ id: b.id, title: `${b.title} — ${b.brand} ${b.model}`.trim() }] };
+      } catch {
+        // không có thì tìm theo chữ như bình thường
+      }
+    }
     const list = await blueprints();
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const words = q
+      .toLowerCase()
+      .replace(/https?:\/\/\S+/g, " ")
+      .replace(/[#—–-]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean);
     const hits = list
       .filter((b) => {
         const t = `${b.id} ${b.title} ${b.brand} ${b.model}`.toLowerCase();
