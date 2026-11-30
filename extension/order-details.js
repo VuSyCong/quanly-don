@@ -102,13 +102,27 @@
         let typeSel = null;
         if (types.length) {
           typeSel = document.createElement("select");
-          for (const t of types) {
-            const o = document.createElement("option");
-            o.value = t.id;
-            o.textContent = t.name;
-            typeSel.appendChild(o);
-          }
-          typeSel.value = prev.productTypeId && types.some((t) => t.id === prev.productTypeId) ? prev.productTypeId : prep.defaultTypeId || types[0].id;
+          // Không chọn sẵn phôi: người làm phải tự chọn. Phôi ★ yêu thích nằm nhóm đầu.
+          const empty = document.createElement("option");
+          empty.value = "";
+          empty.textContent = "— Chọn phôi —";
+          typeSel.appendChild(empty);
+          const addGroup = (label, list) => {
+            if (!list.length) return;
+            const g = document.createElement("optgroup");
+            g.label = label;
+            for (const t of list) {
+              const o = document.createElement("option");
+              o.value = t.id;
+              o.textContent = t.name;
+              g.appendChild(o);
+            }
+            typeSel.appendChild(g);
+          };
+          const fav = types.filter((t) => t.favorite);
+          addGroup(fav.length ? "★ Yêu thích" : "Phôi", fav.length ? fav : types);
+          if (fav.length) addGroup("Phôi khác", types.filter((t) => !t.favorite));
+          typeSel.value = prev.productTypeId && types.some((t) => t.id === prev.productTypeId) ? prev.productTypeId : "";
           const l = document.createElement("label");
           l.textContent = "Phôi";
           l.appendChild(typeSel);
@@ -139,6 +153,10 @@
             dl.appendChild(o);
           }
           quick.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.c.toLowerCase() === input.value.trim().toLowerCase()));
+          if (typeSel && !typeSel.value) {
+            warn.textContent = "Chưa chọn phôi — đơn sẽ chưa đi được tới khi chọn phôi.";
+            return;
+          }
           const v = input.value.trim().toLowerCase();
           const known = t && t.colors.length ? t.colors.some((c) => c.toLowerCase() === v) : true;
           warn.textContent = v && !known ? "Màu này không có trong phôi đang chọn, fulfill sẽ phải sửa." : "";

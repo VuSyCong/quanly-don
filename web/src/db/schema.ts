@@ -212,7 +212,11 @@ export const productTypes = pgTable("product_types", {
   productionLineId: text("production_line_id"),
   facility: text("facility"),
   shippingMethod: text("shipping_method"),
-  isDefault: boolean("is_default").notNull().default(false),
+  isDefault: boolean("is_default").notNull().default(false),  // cũ, không dùng nữa (đã thay bằng Yêu thích)
+  // Phôi yêu thích: lên đầu mọi ô chọn phôi (không tự chọn sẵn)
+  favorite: boolean("favorite").notNull().default(false),
+  // Cấu hình riêng theo supplier (vd A2K: print_tech, cỡ in; Merchize: cách in)
+  config: jsonb("config").$type<Record<string, string>>(),
   active: boolean("active").notNull().default(true),
   // Cách đặt design: { mode: "top" | "center", scale: 100, offsetY: 0 }
   placement: jsonb("placement"),

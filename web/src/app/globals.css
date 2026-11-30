@@ -497,3 +497,16 @@ table.orders tr.expanded .dcell .thumb, table.orders tr.expanded .dcell .pospill
 .kpi .delta.up { color: var(--good, #1a7f37); }
 .kpi .delta.down { color: var(--bad); }
 .kpi .delta.flat { color: var(--muted); font-weight: 500; }
+
+/* Trang Loại phôi: nhóm theo supplier, mỗi phôi thu gọn 1 dòng */
+.ptgroup { display: flex; flex-direction: column; gap: 6px; }
+details.ptype { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+details.ptype > summary { color: var(--ink); list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; flex-wrap: wrap; }
+details.ptype > summary::-webkit-details-marker { display: none; }
+details.ptype > summary .ptname { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+details.ptype > summary .ptname::before { content: "▸"; color: var(--muted); transition: transform .15s; display: inline-block; width: 12px; }
+details.ptype[open] > summary .ptname::before { transform: rotate(90deg); }
+details.ptype .star { color: #e0a100; }
+details.ptype.off { opacity: .6; }
+details.ptype .ptbody { padding: 4px 14px 14px 32px; border-top: 1px solid var(--line); }
+details.ptype .btn.fav { color: #b07d00; }

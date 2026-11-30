@@ -1,15 +1,20 @@
 // Loại phôi + màu/size thật lấy từ Printify.
-import { and, asc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { variants as fetchVariants } from "./printify";
 import { allVariations } from "./mango";
+import { searchCatalog, variantOptions } from "./merchize";
+import { allSkus, skuOptions } from "./a2k";
 import { normalizeSize } from "./sizes";
 
 const { productTypes, productVariants } = schema;
 
+export const SUPPLIERS = ["PRINTIFY", "MANGO", "MERCHIZE", "A2K"] as const;
+export const SUPPLIER_LABEL: Record<string, string> = { PRINTIFY: "Printify", MANGO: "Mango", MERCHIZE: "Merchize", A2K: "A2K" };
+
 /** Tên phôi kèm supplier đứng trước: "Mango · G5000", "Printify · G5000-SwiftPOD". */
 export function typeLabel(t: { supplier: string; name: string }) {
-  return `${t.supplier === "MANGO" ? "Mango" : "Printify"} · ${t.name}`;
+  return `${SUPPLIER_LABEL[t.supplier] ?? t.supplier} · ${t.name}`;
 }
 
 export type Placement = { mode: "top" | "center"; scale: number; offsetY: number };
@@ -19,6 +24,8 @@ export async function syncVariants(productTypeId: string) {
   const pt = await db.query.productTypes.findFirst({ where: eq(productTypes.id, productTypeId) });
   if (!pt) throw new Error("Không tìm thấy loại phôi.");
   if (pt.supplier === "MANGO") return syncMangoVariants(pt.id, pt.externalProductId!, pt.productionLineId ?? undefined);
+  if (pt.supplier === "MERCHIZE") return syncMerchizeVariants(pt.id, pt.externalProductId!);
+  if (pt.supplier === "A2K") return syncA2kVariants(pt.id, pt.externalProductId!, (pt.config as { printTech?: string } | null)?.printTech);
   const { variants } = await fetchVariants(pt.blueprintId, pt.providerId);
   await db.delete(productVariants).where(eq(productVariants.productTypeId, pt.id));
   const rows = variants
@@ -55,6 +62,59 @@ async function syncMangoVariants(productTypeId: string, productId: string, lineI
   return rows.length;
 }
 
+async function replaceVariants(productTypeId: string, rows: (typeof productVariants.$inferInsert)[]) {
+  if (!rows.length) throw new Error("Supplier không trả về biến thể màu/size nào.");
+  await db.delete(productVariants).where(eq(productVariants.productTypeId, productTypeId));
+  // Bỏ trùng màu + size (giữ cái đầu)
+  const seen = new Set<string>();
+  const uniq = rows.filter((r) => {
+    const k = `${r.color.toLowerCase()}|${normalizeSize(r.size)}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  for (let i = 0; i < uniq.length; i += 200) await db.insert(productVariants).values(uniq.slice(i, i + 200));
+  await db.update(productTypes).set({ variantsSyncedAt: new Date() }).where(eq(productTypes.id, productTypeId));
+  return uniq.length;
+}
+
+/** Phôi Merchize: biến thể lấy từ catalog (mỗi màu/size có một merchize_sku). */
+async function syncMerchizeVariants(productTypeId: string, productSku: string) {
+  const list = await searchCatalog(productSku);
+  const p = list.find((x) => x.sku === productSku) ?? list[0];
+  if (!p) throw new Error(`Không tìm thấy sản phẩm ${productSku} trong catalog Merchize.`);
+  const rows = (p.variants ?? [])
+    .map((v, i) => ({ v, i, o: variantOptions(v) }))
+    .filter((x) => x.v.sku && x.o.color && x.o.size)
+    .map(({ v, i, o }) => ({
+      productTypeId,
+      variantId: i + 1,
+      color: displayColor(o.color!),
+      size: o.size!,
+      sku: v.sku,
+      externalVariantId: v._id,
+      placeholders: { front: { width: 0, height: 0 }, back: { width: 0, height: 0 }, sleeve: { width: 0, height: 0 }, hood: { width: 0, height: 0 } },
+    }));
+  return replaceVariants(productTypeId, rows);
+}
+
+/** Phôi A2K: SKU (màu/size/giá) theo mã sản phẩm + công nghệ in. */
+async function syncA2kVariants(productTypeId: string, productCode: string, printTech?: string) {
+  const list = await allSkus(productCode, printTech);
+  const rows = list
+    .map((s, i) => ({ s, i, o: skuOptions(s) }))
+    .filter((x) => x.o.color && x.o.size)
+    .map(({ s, i, o }) => ({
+      productTypeId,
+      variantId: i + 1,
+      color: displayColor(o.color!),
+      size: o.size!,
+      sku: s.sku,
+      placeholders: { front: { width: 0, height: 0 }, back: { width: 0, height: 0 }, left_sleeve: { width: 0, height: 0 }, right_sleeve: { width: 0, height: 0 } },
+    }));
+  return replaceVariants(productTypeId, rows);
+}
+
 /** Viết hoa chữ đầu mỗi từ: "ANTIQUE IRISH GREEN" → "Antique Irish Green". */
 export function displayColor(c: string) {
   return c
@@ -84,26 +144,21 @@ export function sortColors(colors: string[]) {
   ];
 }
 
+/** Danh sách phôi đang bật cho các ô chọn phôi: phôi yêu thích ★ lên đầu, rồi theo tên. Không có phôi chọn sẵn. */
 export async function catalogForExtension() {
   const types = await db.query.productTypes.findMany({
     where: eq(productTypes.active, true),
-    orderBy: [asc(productTypes.name)],
+    orderBy: [desc(productTypes.favorite), asc(productTypes.supplier), asc(productTypes.name)],
     with: { variants: { columns: { color: true, size: true } } },
   });
   return types.map((t) => ({
     id: t.id,
-    name: typeLabel(t),
-    isDefault: t.isDefault,
+    name: `${t.favorite ? "★ " : ""}${typeLabel(t)}`,
+    favorite: t.favorite,
+    supplier: t.supplier,
     colors: sortColors(t.variants.map((v) => v.color)),
     sizes: [...new Set(t.variants.map((v) => v.size))],
   }));
-}
-
-export async function defaultProductTypeId() {
-  const t =
-    (await db.query.productTypes.findFirst({ where: and(eq(productTypes.isDefault, true), eq(productTypes.active, true)) })) ??
-    (await db.query.productTypes.findFirst({ where: eq(productTypes.active, true), orderBy: [asc(productTypes.createdAt)] }));
-  return t?.id ?? null;
 }
 
 /** Tìm variant Printify theo màu + size (không phân biệt hoa thường). */
@@ -118,5 +173,5 @@ export async function resolveVariant(productTypeId: string | null, color: string
 
 /** "Printify · SwiftPOD" / "Mango · …" — nhà cung cấp + nhà in của phôi. */
 export function supplierLabel(t: { supplier: string; name: string; providerTitle?: string | null }) {
-  return `${t.supplier === "MANGO" ? "Mango" : "Printify"} · ${t.providerTitle || t.name}`;
+  return `${SUPPLIER_LABEL[t.supplier] ?? t.supplier} · ${t.providerTitle || t.name}`;
 }

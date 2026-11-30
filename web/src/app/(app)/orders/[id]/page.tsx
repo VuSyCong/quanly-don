@@ -10,7 +10,7 @@ import { MATCH_LABEL, canEditDesigns, candidateInfo, matchScoreLabel } from "@/l
 import { POSITIONS, fileUrl } from "@/lib/storage";
 import { DesignUpload } from "@/components/DesignUpload";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne, unlinkDesign } from "./actions";
-import { CancelPrintifyButton, DeleteOrderButton, ItemOptionsForm, AddressEditor, LinkDesignForm, ReshipForm, SendPinkButton, SubmitOrderButton } from "./forms";
+import { CancelPrintifyButton, PlaceNowButton, DeleteOrderButton, ItemOptionsForm, AddressEditor, LinkDesignForm, ReshipForm, SendPinkButton, SubmitOrderButton } from "./forms";
 import { RESHIP_KIND, RESHIP_REASONS, reasonLabel } from "@/lib/reship";
 import { PINK_STATUS_LABEL } from "@/lib/pink";
 import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
@@ -18,7 +18,8 @@ import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
 import { colorHex } from "@/lib/colors";
 import { desc } from "drizzle-orm";
 import { catalogForExtension, resolveVariant, typeLabel } from "@/lib/products";
-import { CAN_SUBMIT, SUPPLIER_NAME, supplierStatusLabel } from "@/lib/fulfill";
+import { CAN_SUBMIT, CANCELABLE, isA2kWaiting, SUPPLIER_NAME, supplierStatusLabel } from "@/lib/fulfill";
+import { placeAtOf } from "@/lib/fulfill2";
 import { timeAgo } from "@/lib/format";
 
 export default async function OrderDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -339,7 +340,15 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
           {editor && !activeF && CAN_SUBMIT.includes(order.status) && (
             <SubmitOrderButton orderId={order.id} retry={order.status === "FAILED"} />
           )}
-          {editor && activeF && ["CANCELLED", "ON_HOLD"].includes(order.status) && ["on-hold", "pending", "cost-calculation", "new_order", "on_hold"].includes(activeF.status ?? "") && (
+          {editor && isA2kWaiting(activeF) && (
+            <div style={{ marginTop: 10 }}>
+              <PlaceNowButton
+                fulfillmentId={activeF!.id}
+                at={placeAtOf(activeF!.raw)?.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" }) ?? null}
+              />
+            </div>
+          )}
+          {editor && activeF && (["CANCELLED", "ON_HOLD"].includes(order.status) || isA2kWaiting(activeF)) && CANCELABLE.includes(activeF.status ?? "") && (
             <div style={{ marginTop: 10 }}>
               <CancelPrintifyButton fulfillmentId={activeF.id} />
             </div>
@@ -392,7 +401,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                             <input type="hidden" name="fulfillmentId" value={r.id} />
                             <button className="btn small secondary">Làm mới</button>
                           </form>
-                          {["on-hold", "pending", "cost-calculation", "new_order", "on_hold"].includes(r.status ?? "") && <CancelPrintifyButton fulfillmentId={r.id} />}
+                          {CANCELABLE.includes(r.status ?? "") && <CancelPrintifyButton fulfillmentId={r.id} />}
                         </div>
                       )}
                     </div>
@@ -464,7 +473,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
               {order.buyerName ?? "—"} {order.buyerUsername ? `(${order.buyerUsername})` : ""}
             </dd>
           </dl>
-          {editor && !activeF && (
+          {editor && (!activeF || isA2kWaiting(activeF)) && (
             <AddressEditor
               orderId={order.id}
               address={{

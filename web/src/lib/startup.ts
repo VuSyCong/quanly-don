@@ -85,6 +85,14 @@ export function startupRematch() {
     const slot = nowVN();
     if (slot === lastSlot) return;
     lastSlot = slot;
+    // Mỗi phút: place các đơn A2K đã hết thời gian chờ
+    try {
+      const { placeDueA2k } = await import("./fulfill2");
+      const n = await placeDueA2k();
+      if (n) console.log(`Đã place ${n} đơn A2K`);
+    } catch (e) {
+      console.error("Place đơn A2K lỗi:", e);
+    }
     try {
       const { getPrintifySettings } = await import("./settings");
       const s = await getPrintifySettings();

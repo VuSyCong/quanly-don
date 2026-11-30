@@ -121,3 +121,22 @@ export async function mangoToken() {
   const s = await getMangoSettings();
   return s.token ? decrypt(s.token) : null;
 }
+
+// ── Merchize (đơn AU) ──
+export type MerchizeSettings = { baseUrl?: string; apiKey?: string; apiKeyLast4?: string };
+export async function getMerchizeSettings() {
+  return (await getSetting<MerchizeSettings>("merchize")) ?? {};
+}
+export async function saveMerchizeSettings(patch: Partial<MerchizeSettings>) {
+  await setSetting("merchize", { ...(await getMerchizeSettings()), ...patch });
+}
+
+// ── A2K (đơn US) ──
+export const A2K_DEFAULT_BASE = "https://pubapi.a2k.io";
+export type A2kSettings = { baseUrl?: string; token?: string; tokenLast4?: string; holdMinutes?: number };
+export async function getA2kSettings() {
+  return (await getSetting<A2kSettings>("a2k")) ?? {};
+}
+export async function saveA2kSettings(patch: Partial<A2kSettings>) {
+  await setSetting("a2k", { ...(await getA2kSettings()), ...patch });
+}

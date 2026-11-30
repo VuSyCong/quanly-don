@@ -34,6 +34,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     if (user.role === "ADMIN") {
       items.push({ href: "/admin/printify", match: "/admin/printify", label: "Kết nối Printify", icon: "plug" });
       items.push({ href: "/admin/mango", match: "/admin/mango", label: "Kết nối Mango", icon: "box" });
+      items.push({ href: "/admin/merchize", match: "/admin/merchize", label: "Kết nối Merchize", icon: "box" });
+      items.push({ href: "/admin/a2k", match: "/admin/a2k", label: "Kết nối A2K", icon: "box" });
       items.push({ href: "/admin/pinkdesign", match: "/admin/pinkdesign", label: "Kết nối PinkDesign", icon: "brush" });
     }
   }

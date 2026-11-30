@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { accountFromRequest, checkPageAccount, corsHeaders, json } from "@/lib/extkey";
-import { catalogForExtension, defaultProductTypeId } from "@/lib/products";
+import { catalogForExtension } from "@/lib/products";
 
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: corsHeaders });
@@ -24,9 +24,10 @@ export async function POST(req: Request) {
   if (wrongAcc) return json({ error: wrongAcc, mismatch: true }, 409);
 
   const { itemIds, ebayOrderId } = parsed.data;
-  const [types, defaultTypeId, presets] = await Promise.all([
+  // Không còn phôi mặc định: ô phôi để trống, người làm phải tự chọn
+  const defaultTypeId = null;
+  const [types, presets] = await Promise.all([
     catalogForExtension(),
-    defaultProductTypeId(),
     itemIds.length ? db.select().from(schema.itemPresets).where(inArray(schema.itemPresets.itemId, itemIds)) : [],
   ]);
 

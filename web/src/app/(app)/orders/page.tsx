@@ -8,7 +8,8 @@ import type { OrderStatus } from "@/db/schema";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
 import { STATUS_LABEL, money, timeAgo } from "@/lib/format";
 import { MATCH_LABEL, canEditDesigns, candidateInfo, matchScoreLabel } from "@/lib/designs";
-import { CAN_SUBMIT, SUPPLIER_NAME, mergeKey, supplierStatusLabel } from "@/lib/fulfill";
+import { CAN_SUBMIT, CANCELABLE, isA2kWaiting, SUPPLIER_NAME, mergeKey, supplierStatusLabel } from "@/lib/fulfill";
+import { placeAtOf } from "@/lib/fulfill2";
 import { catalogForExtension, resolveVariant, typeLabel } from "@/lib/products";
 import { fileUrl, positionsLabel } from "@/lib/storage";
 import { colorHex } from "@/lib/colors";
@@ -20,7 +21,7 @@ import { CheckAll, ExpandAll, RowToggle } from "./RowToggle";
 import { OrderFilters, PageSize } from "./OrderFilters";
 import { SyncNowButton } from "../admin/printify/forms";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne } from "./[id]/actions";
-import { CancelPrintifyButton, ItemOptionsForm, SendPinkButton, SubmitOrderButton } from "./[id]/forms";
+import { CancelPrintifyButton, ItemOptionsForm, PlaceNowButton, SendPinkButton, SubmitOrderButton } from "./[id]/forms";
 import { PINK_STATUS_LABEL } from "@/lib/pink";
 
 // Tab = nhóm trạng thái theo từng bước công việc
@@ -663,7 +664,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                               <button className="btn small secondary">Làm mới đơn này</button>
                             </form>
                           )}
-                          {editor && f && (o.status === "CANCELLED" || o.status === "ON_HOLD") && ["on-hold", "pending", "cost-calculation", "new_order", "on_hold"].includes(f.status ?? "") && (
+                          {editor && isA2kWaiting(f) && (
+                            <PlaceNowButton
+                              fulfillmentId={f!.id}
+                              at={placeAtOf(f!.raw)?.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" }) ?? null}
+                            />
+                          )}
+                          {editor && f && (o.status === "CANCELLED" || o.status === "ON_HOLD" || isA2kWaiting(f)) && CANCELABLE.includes(f.status ?? "") && (
                             <CancelPrintifyButton fulfillmentId={f.id} />
                           )}
                           {!designer && o.status === "ON_HOLD" && (

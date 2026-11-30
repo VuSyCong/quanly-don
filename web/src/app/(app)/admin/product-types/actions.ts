@@ -1,12 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { OrderStatus } from "@/db/schema";
 import { db, schema } from "@/lib/db";
 import { logActivity, requireUser } from "@/lib/auth";
 import { blueprint, blueprints, providers } from "@/lib/printify";
 import { syncVariants } from "@/lib/products";
 import { productionLines, searchProducts } from "@/lib/mango";
+import { searchCatalog } from "@/lib/merchize";
+import { searchProducts as a2kProducts } from "@/lib/a2k";
+
+type State = { error?: string; ok?: string } | undefined;
 
 const { productTypes } = schema;
 const ADMINS = ["ADMIN", "SUBADMIN"] as const;
@@ -62,10 +67,9 @@ export async function createProductType(input: {
 }) {
   const user = await requireUser([...ADMINS]);
   if (!input.name.trim() || !input.blueprintId || !input.providerId) return { error: "Thiếu thông tin." };
-  const any = await db.query.productTypes.findFirst();
   const [pt] = await db
     .insert(productTypes)
-    .values({ ...input, name: input.name.trim(), isDefault: !any, placement: { mode: "top", scale: 100, offsetY: 0 } })
+    .values({ ...input, name: input.name.trim(), placement: { mode: "top", scale: 100, offsetY: 0 } })
     .returning();
   try {
     const n = await syncVariants(pt.id);
@@ -84,12 +88,34 @@ export async function resyncVariants(formData: FormData) {
   revalidatePath("/admin/product-types");
 }
 
-export async function setDefault(formData: FormData) {
+/** Bật/tắt yêu thích ★ (lên đầu các ô chọn phôi, không tự chọn sẵn). */
+export async function toggleFavorite(formData: FormData) {
   await requireUser([...ADMINS]);
   const id = String(formData.get("id"));
-  await db.update(productTypes).set({ isDefault: false });
-  await db.update(productTypes).set({ isDefault: true, active: true }).where(eq(productTypes.id, id));
+  const pt = await db.query.productTypes.findFirst({ where: eq(productTypes.id, id) });
+  if (pt) await db.update(productTypes).set({ favorite: !pt.favorite }).where(eq(productTypes.id, id));
   revalidatePath("/admin/product-types");
+}
+
+/** Trạng thái đơn coi là "chưa đi" (còn cần phôi để đi đơn). */
+const OPEN: OrderStatus[] = ["NEW", "NO_DESIGN", "DESIGNING", "CHECKING", "READY", "FAILED", "ON_HOLD"];
+
+/** Xoá hẳn loại phôi (chỉ admin). Còn đơn chưa đi dùng phôi này thì không cho xoá. */
+export async function deleteProductType(_p: State, formData: FormData): Promise<State> {
+  const user = await requireUser(["ADMIN"]);
+  const id = String(formData.get("id"));
+  const pt = await db.query.productTypes.findFirst({ where: eq(productTypes.id, id) });
+  if (!pt) return { error: "Không tìm thấy loại phôi." };
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(distinct ${schema.orders.id})::int` })
+    .from(schema.orderItems)
+    .innerJoin(schema.orders, eq(schema.orders.id, schema.orderItems.orderId))
+    .where(and(eq(schema.orderItems.productTypeId, id), inArray(schema.orders.status, OPEN)));
+  if (n > 0) return { error: `Còn ${n} đơn chưa đi đang dùng phôi ${pt.name}. Đổi phôi cho các đơn đó trước rồi xoá.` };
+  await db.delete(productTypes).where(eq(productTypes.id, id));
+  await logActivity(user.id, "product_type_delete", id, { name: pt.name, supplier: pt.supplier });
+  revalidatePath("/admin/product-types");
+  return { ok: `Đã xoá phôi ${pt.name}.` };
 }
 
 export async function toggleActive(formData: FormData) {
@@ -113,10 +139,10 @@ export async function savePlacement(formData: FormData) {
   await db
     .update(productTypes)
     .set({
-      placement: { mode, scale, offsetY },
+      ...(formData.get("mode") !== null ? { placement: { mode, scale, offsetY } } : {}),
       ...(name ? { name } : {}),
       ...(facility !== null ? { facility: String(facility).trim() || null } : {}),
-      ...(shippingMethod !== null ? { shippingMethod: String(shippingMethod) || "standard" } : {}),
+      ...(shippingMethod !== null ? { shippingMethod: String(shippingMethod).trim() || null } : {}),
     })
     .where(eq(productTypes.id, id));
   revalidatePath("/admin/product-types");
@@ -146,7 +172,6 @@ export async function createMangoType(input: {
 }) {
   const user = await requireUser([...ADMINS]);
   if (!input.name.trim() || !input.productId || !input.lineId) return { error: "Thiếu thông tin." };
-  const any = await db.query.productTypes.findFirst();
   const [pt] = await db
     .insert(productTypes)
     .values({
@@ -160,7 +185,6 @@ export async function createMangoType(input: {
       productionLineId: input.lineId,
       facility: input.facility || null,
       shippingMethod: input.shippingMethod || "standard",
-      isDefault: !any,
     })
     .returning();
   try {
@@ -172,4 +196,93 @@ export async function createMangoType(input: {
     revalidatePath("/admin/product-types");
     return { error: `Đã thêm nhưng chưa tải được màu/size: ${(e as Error).message}` };
   }
+}
+
+async function createAndSync(values: typeof productTypes.$inferInsert, userId: string, label: string): Promise<{ ok?: string; error?: string }> {
+  const [pt] = await db.insert(productTypes).values(values).returning();
+  try {
+    const n = await syncVariants(pt.id);
+    await logActivity(userId, "product_type_create", pt.id, { supplier: values.supplier, product: values.externalProductId });
+    revalidatePath("/admin/product-types");
+    return { ok: `Đã thêm ${pt.name} (${label}) với ${n} biến thể màu/size.` };
+  } catch (e) {
+    revalidatePath("/admin/product-types");
+    return { error: `Đã thêm nhưng chưa tải được màu/size: ${(e as Error).message}` };
+  }
+}
+
+export async function merchizeSearch(q: string) {
+  await requireUser([...ADMINS]);
+  if (q.trim().length < 3) return { error: "Gõ ít nhất 3 ký tự (mã SKU hoặc tên sản phẩm).", products: [] };
+  try {
+    const list = await searchCatalog(q.trim());
+    return {
+      products: list.map((p) => ({
+        sku: p.sku,
+        title: p.title,
+        location: p.fulfillment_location?.name ?? "",
+        methods: p.printing_methods ?? [],
+        variants: p.variants?.length ?? 0,
+      })),
+    };
+  } catch (e) {
+    return { error: (e as Error).message, products: [] };
+  }
+}
+
+export async function createMerchizeType(input: { name: string; sku: string; title: string; location: string; printingMethod: string }): Promise<{ ok?: string; error?: string }> {
+  const user = await requireUser([...ADMINS]);
+  if (!input.name.trim() || !input.sku) return { error: "Thiếu thông tin." };
+  return createAndSync(
+    {
+      name: input.name.trim(),
+      supplier: "MERCHIZE",
+      blueprintId: 0,
+      providerId: 0,
+      blueprintTitle: input.title,
+      providerTitle: input.location ? `Merchize ${input.location}` : "Merchize",
+      externalProductId: input.sku,
+      config: input.printingMethod ? { printingMethod: input.printingMethod } : null,
+    },
+    user.id,
+    "Merchize",
+  );
+}
+
+export async function a2kSearch(q: string) {
+  await requireUser([...ADMINS]);
+  if (!q.trim()) return { error: "Gõ mã sản phẩm (vd G5000) hoặc tên.", products: [] };
+  try {
+    const list = await a2kProducts(q);
+    return {
+      products: list.map((p) => ({
+        code: p.product_code,
+        title: p.name,
+        category: [p.category, p.sub_category].filter(Boolean).join(" / "),
+        techs: [...new Set((p.print_services ?? []).map((x) => x.print_tech).filter(Boolean))],
+      })),
+    };
+  } catch (e) {
+    return { error: (e as Error).message, products: [] };
+  }
+}
+
+export async function createA2kType(input: { name: string; code: string; title: string; printTech: string; shippingMethod: string }): Promise<{ ok?: string; error?: string }> {
+  const user = await requireUser([...ADMINS]);
+  if (!input.name.trim() || !input.code) return { error: "Thiếu thông tin." };
+  return createAndSync(
+    {
+      name: input.name.trim(),
+      supplier: "A2K",
+      blueprintId: 0,
+      providerId: 0,
+      blueprintTitle: input.title,
+      providerTitle: `A2K ${input.printTech || "DTG Print"}`,
+      externalProductId: input.code,
+      shippingMethod: input.shippingMethod.trim() || null,
+      config: { printTech: input.printTech || "DTG Print" },
+    },
+    user.id,
+    "A2K",
+  );
 }

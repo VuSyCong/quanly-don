@@ -313,8 +313,16 @@ export async function updateAddress(_prev: State, formData: FormData): Promise<S
   const order = await db.query.orders.findFirst({ where: eq(orders.id, orderId), with: { fulfillments: true } });
   const allowed = await allowedAccountIds(user);
   if (!order || (allowed && !allowed.includes(order.accountId))) return { error: "Không tìm thấy đơn." };
-  if (order.fulfillments.some((f) => f.active && f.externalId && f.kind === "ORIGINAL"))
-    return { error: "Đơn đã đi sang supplier. Sửa địa chỉ trực tiếp trên Printify/Mango hoặc huỷ đơn bên supplier trước." };
+  const live = order.fulfillments.find((f) => f.active && f.externalId && f.kind === "ORIGINAL");
+  let note = "";
+  if (live) {
+    if (live.supplier !== "A2K" || (live.status ?? "").toLowerCase() !== "new")
+      return { error: "Đơn đã đi sang supplier. Sửa địa chỉ trực tiếp trên trang supplier hoặc huỷ đơn bên supplier trước." };
+    // Đơn A2K chưa place: xoá bên A2K để đi lại với địa chỉ mới
+    const r = await cancelPrintify(live.id, user.id);
+    if (r.error) return { error: `Chưa xoá được đơn A2K: ${r.error}` };
+    note = " Đơn A2K cũ đã bị xoá, bấm Đi đơn lại để gửi với địa chỉ mới.";
+  }
   const next: Record<string, string | null> = {};
   for (const k of ADDR_KEYS) next[k] = String(formData.get(k) ?? "").trim() || null;
   if (!next.shipName || !next.address1 || !next.city || !next.country) return { error: "Cần ít nhất người nhận, địa chỉ, thành phố và nước." };
@@ -327,5 +335,19 @@ export async function updateAddress(_prev: State, formData: FormData): Promise<S
     .where(eq(orders.id, orderId));
   await logActivity(user.id, "order_address_edit", orderId, { from: current, to: next });
   revalidatePath(`/orders/${orderId}`);
-  return { ok: "Đã lưu địa chỉ mới." };
+  return { ok: `Đã lưu địa chỉ mới.${note}` };
+}
+
+/** Place ngay đơn A2K đang chờ (không đợi hết thời gian chờ). */
+export async function placeNowAction(_prev: State, formData: FormData): Promise<State> {
+  const user = await requireUser(DESIGN_EDITORS);
+  const f = await db.query.fulfillments.findFirst({ where: eq(schema.fulfillments.id, String(formData.get("fulfillmentId"))) });
+  if (!f?.externalId || f.supplier !== "A2K") return { error: "Không tìm thấy đơn A2K." };
+  const allowed = await allowedAccountIds(user);
+  const o = await db.query.orders.findFirst({ where: eq(orders.id, f.orderId), columns: { accountId: true } });
+  if (!o || (allowed && !allowed.includes(o.accountId))) return { error: "Không tìm thấy đơn." };
+  const { placeA2k } = await import("@/lib/fulfill2");
+  const r = await placeA2k(f.externalId, user.id);
+  revalidatePath("/orders", "layout");
+  return r;
 }

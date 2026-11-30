@@ -10,6 +10,9 @@ import { DEFAULT_PLACEMENT, resolveVariant, type Placement } from "./products";
 import { getMangoSettings, getPrintifySettings, savePrintifySettings } from "./settings";
 import { MANGO_STATUS_LABEL, MangoError, createOrder as createMango, getOrder as getMango, type MangoOrder } from "./mango";
 import { logActivity } from "./auth";
+import { submitA2kGroup, submitMerchizeGroup, syncA2k, syncMerchize } from "./fulfill2";
+import { MERCHIZE_STATUS_LABEL } from "./merchize";
+import { A2K_STATUS_LABEL } from "./a2k";
 
 const { orders, fulfillments } = schema;
 
@@ -208,7 +211,12 @@ function supplierOf(order: FullOrder): string | null {
   return set.size === 1 ? [...set][0] : null;
 }
 
-export const SUPPLIER_NAME: Record<string, string> = { PRINTIFY: "Printify", MANGO: "Mango" };
+/** Trạng thái đơn supplier còn huỷ được (chưa vào sản xuất). */
+export const CANCELABLE = ["on-hold", "pending", "cost-calculation", "new_order", "on_hold", "New", "importing", "unfulfilled"];
+/** Đơn A2K còn đang chờ place. */
+export const isA2kWaiting = (f: { supplier: string; status: string | null } | null | undefined) => !!f && f.supplier === "A2K" && (f.status ?? "").toLowerCase() === "new";
+
+export const SUPPLIER_NAME: Record<string, string> = { PRINTIFY: "Printify", MANGO: "Mango", MERCHIZE: "Merchize", A2K: "A2K" };
 
 export type SubmitResult = { orderId: string; ebayOrderId: string; ok: boolean; message: string };
 
@@ -262,6 +270,10 @@ export async function submitGroupToPrintify(orderIds: string[], userId: string):
     results.push({ orderId: o.id, ebayOrderId: o.ebayOrderId, ok: false, message: "Đơn có sản phẩm thuộc 2 supplier khác nhau, hãy chọn cùng một loại phôi." });
   const mango = loaded.filter((o) => supplierOf(o) === "MANGO");
   if (mango.length) results.push(...(await submitMangoGroup(mango, userId)));
+  const merchize = loaded.filter((o) => supplierOf(o) === "MERCHIZE");
+  if (merchize.length) results.push(...(await submitMerchizeGroup(merchize, userId)));
+  const a2k = loaded.filter((o) => supplierOf(o) === "A2K");
+  if (a2k.length) results.push(...(await submitA2kGroup(a2k, userId)));
   loaded.splice(0, loaded.length, ...loaded.filter((o) => supplierOf(o) === "PRINTIFY"));
   if (!loaded.length) return results;
 
@@ -492,6 +504,8 @@ const KEEP: OrderStatus[] = ["ADDED", "DONE", "CANCELLED"];
 export function supplierStatusLabel(supplier: string, status: string | null) {
   if (!status) return "—";
   if (supplier === "MANGO") return MANGO_STATUS_LABEL[status] ?? status;
+  if (supplier === "MERCHIZE") return MERCHIZE_STATUS_LABEL[status] ?? status;
+  if (supplier === "A2K") return A2K_STATUS_LABEL[status] ?? status;
   return PRINTIFY_STATUS_LABEL[status] ?? status;
 }
 
@@ -515,6 +529,8 @@ export async function syncFulfillment(fulfillmentId: string) {
   const f = await db.query.fulfillments.findFirst({ where: eq(fulfillments.id, fulfillmentId), with: { order: true } });
   if (!f || !f.externalId) return;
   if (f.supplier === "MANGO") return syncMango(f);
+  if (f.supplier === "MERCHIZE") return syncMerchize(f, markSupplierCanceled);
+  if (f.supplier === "A2K") return syncA2k(f, markSupplierCanceled);
   const settings = await getPrintifySettings();
   if (!settings.shopId) throw new Error("Chưa chọn shop Printify.");
   let p: POrder;

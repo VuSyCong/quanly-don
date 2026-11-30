@@ -78,6 +78,12 @@ export async function cancelPrintify(fulfillmentId: string, userId: string) {
     if (f.supplier === "MANGO") {
       const ref = (f.raw as { mangoOrderId?: string } | null)?.mangoOrderId ?? f.externalId;
       await cancelMango(ref, "Khách huỷ đơn trên eBay");
+    } else if (f.supplier === "MERCHIZE") {
+      const { cancelMerchizeOrder } = await import("./fulfill2");
+      await cancelMerchizeOrder(f);
+    } else if (f.supplier === "A2K") {
+      const { cancelA2kOrder } = await import("./fulfill2");
+      await cancelA2kOrder(f);
     } else {
       const s = await getPrintifySettings();
       if (!s.shopId) return { error: "Chưa kết nối Printify." };
@@ -97,7 +103,8 @@ export async function cancelPrintify(fulfillmentId: string, userId: string) {
     }
   }
   await logActivity(userId, "printify_cancel", f.orderId, { printifyOrderId: f.externalId });
-  return { ok: `Đã huỷ đơn ${f.supplier === "MANGO" ? "Mango" : "Printify"} ${f.externalId}.` };
+  const NAME: Record<string, string> = { MANGO: "Mango", MERCHIZE: "Merchize", A2K: "A2K", PRINTIFY: "Printify" };
+  return { ok: `Đã huỷ đơn ${NAME[f.supplier] ?? f.supplier} ${f.externalId}.` };
 }
 
 /**

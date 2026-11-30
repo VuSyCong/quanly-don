@@ -1,8 +1,9 @@
 "use client";
 
 import { useActionToast } from "@/components/Toast";
+import { TypeOptions } from "@/components/TypeOptions";
 import { useActionState, useState } from "react";
-import { cancelPrintifyAction, deleteOrderAction, linkDesign, saveItemOptions, reshipAction, sendPinkOne, submitOne, updateAddress } from "./actions";
+import { cancelPrintifyAction, deleteOrderAction, placeNowAction, linkDesign, saveItemOptions, reshipAction, sendPinkOne, submitOne, updateAddress } from "./actions";
 
 export function LinkDesignForm({ orderItemId }: { orderItemId: string }) {
   const [state, action, pending] = useActionState(linkDesign, undefined);
@@ -27,7 +28,7 @@ export function ItemOptionsForm({
   size,
 }: {
   orderItemId: string;
-  types: { id: string; name: string; colors: string[] }[];
+  types: { id: string; name: string; colors: string[]; favorite?: boolean }[];
   productTypeId: string | null;
   color: string | null;
   size: string | null;
@@ -35,7 +36,7 @@ export function ItemOptionsForm({
   const [state, action, pending] = useActionState(saveItemOptions, undefined);
   useActionToast(state);
   const listId = `colors-${orderItemId}`;
-  const [typeId, setTypeId] = useState(productTypeId ?? types[0]?.id ?? "");
+  const [typeId, setTypeId] = useState(productTypeId ?? "");
   const colors = types.find((t) => t.id === typeId)?.colors ?? [];
   return (
     <form action={action} className="row" style={{ alignItems: "flex-end" }}>
@@ -43,12 +44,8 @@ export function ItemOptionsForm({
       <label>
         Phôi
         <select name="productTypeId" value={typeId} onChange={(e) => setTypeId(e.target.value)} style={{ width: "auto", minWidth: 200, maxWidth: "100%" }}>
-          <option value="">— chưa chọn —</option>
-          {types.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
+          <option value="">— Chọn phôi —</option>
+          <TypeOptions types={types} />
         </select>
       </label>
       <label>
@@ -135,7 +132,7 @@ export function ReshipForm({
 }: {
   orderId: string;
   items: ReshipItem[];
-  types: { id: string; name: string; colors: string[]; sizes: string[] }[];
+  types: { id: string; name: string; colors: string[]; sizes: string[]; favorite?: boolean }[];
   address: Addr;
   reasons: Record<string, [string, string][]>;
 }) {
@@ -209,11 +206,8 @@ export function ReshipForm({
                 <label style={{ minWidth: 180, flex: 1 }}>
                   Phôi
                   <select name={`pt_${it.id}`} value={pts[it.id]} onChange={(e) => setPts({ ...pts, [it.id]: e.target.value })}>
-                    {types.map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.name}
-                      </option>
-                    ))}
+                    <option value="">— Chọn phôi —</option>
+                    <TypeOptions types={types} />
                   </select>
                 </label>
                 <label style={{ width: 140 }}>
@@ -335,6 +329,20 @@ export function AddressEditor({ orderId, address }: { orderId: string; address: 
           Huỷ
         </button>
       </div>
+    </form>
+  );
+}
+
+export function PlaceNowButton({ fulfillmentId, at }: { fulfillmentId: string; at: string | null }) {
+  const [state, action, pending] = useActionState(placeNowAction, undefined);
+  useActionToast(state);
+  return (
+    <form action={action} className="row" style={{ gap: 8 }}>
+      <input type="hidden" name="fulfillmentId" value={fulfillmentId} />
+      <span className="badge warn">A2K · chờ xác nhận{at ? `, tự place lúc ${at}` : ""}</span>
+      <button className="btn small" disabled={pending}>
+        {pending ? "Đang place…" : "Place ngay"}
+      </button>
     </form>
   );
 }

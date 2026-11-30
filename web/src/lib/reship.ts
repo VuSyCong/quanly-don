@@ -67,7 +67,7 @@ export async function submitReship(orderId: string, input: ReshipInput, userId: 
     });
   }
   const suppliers = new Set(items.map((i) => i.productType?.supplier ?? "PRINTIFY"));
-  if (suppliers.size !== 1) return { error: "Các sản phẩm phải cùng một supplier (cùng loại phôi Printify hoặc cùng Mango)." };
+  if (suppliers.size !== 1) return { error: "Các sản phẩm phải cùng một supplier (vd cùng Printify, cùng Mango, cùng Merchize hoặc cùng A2K)." };
   const supplier = [...suppliers][0];
   const a = input.address;
   const synthetic: FullOrder = {
@@ -109,6 +109,49 @@ export async function submitReship(orderId: string, input: ReshipInput, userId: 
       return { ok: `Đã tạo đơn ${RESHIP_KIND[input.kind].toLowerCase()} Mango ${req.order_id}.` };
     } catch (e) {
       return { error: e instanceof MangoError ? e.message : `Lỗi kết nối Mango: ${(e as Error).message}` };
+    }
+  }
+
+  if (supplier === "MERCHIZE") {
+    const { buildMerchizeOrder } = await import("./fulfill2");
+    const { importOrder, MerchizeError } = await import("./merchize");
+    const { problems, body } = await buildMerchizeOrder(synthetic);
+    if (problems.length) return { error: problems.join(" ") };
+    const req = { ...body, tags: [...body.tags, tag] };
+    try {
+      const res = await importOrder(req);
+      await db.insert(fulfillments).values({ ...meta, orderId, supplier: "MERCHIZE", externalId: req.order_id, status: "importing", raw: { request: req, importerId: res?._id } });
+      await logActivity(userId, "reship_submit", orderId, { supplier, kind: input.kind, reason: input.reason, ref: req.order_id });
+      return { ok: `Đã gửi đơn ${RESHIP_KIND[input.kind].toLowerCase()} sang Merchize (${req.order_id}).` };
+    } catch (e) {
+      return { error: e instanceof MerchizeError ? e.message : `Lỗi kết nối Merchize: ${(e as Error).message}` };
+    }
+  }
+
+  if (supplier === "A2K") {
+    const { buildA2kOrder } = await import("./fulfill2");
+    const { createSingle, A2kError } = await import("./a2k");
+    const { getA2kSettings } = await import("./settings");
+    const { problems, body } = await buildA2kOrder(synthetic);
+    if (problems.length) return { error: problems.join(" ") };
+    const req = { ...body, items: body.items.map((x) => ({ ...x, note: tag })) };
+    const hold = (await getA2kSettings()).holdMinutes ?? 60;
+    try {
+      const res = await createSingle(req);
+      const ref = res?.order_id ?? req.OrderId;
+      await db.insert(fulfillments).values({
+        ...meta,
+        orderId,
+        supplier: "A2K",
+        externalId: ref,
+        status: "New",
+        costProduction: typeof res?.cost === "number" ? Math.round(res.cost * 100) : null,
+        raw: { request: req, a2kId: res?.id, placeAt: new Date(Date.now() + hold * 60_000).toISOString() },
+      });
+      await logActivity(userId, "reship_submit", orderId, { supplier, kind: input.kind, reason: input.reason, ref });
+      return { ok: `Đã tạo đơn ${RESHIP_KIND[input.kind].toLowerCase()} A2K ${ref} (chờ xác nhận, tự place sau ${hold} phút).` };
+    } catch (e) {
+      return { error: e instanceof A2kError ? e.message : `Lỗi kết nối A2K: ${(e as Error).message}` };
     }
   }
 
