@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { SupplierBadge } from "@/components/SupplierBadge";
+import { orderTimeRange } from "@/lib/revenue";
 import { cookies } from "next/headers";
 import { originalUrl } from "@/lib/filecache";
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
@@ -8,7 +10,7 @@ import { allowedAccountIds, requireUser } from "@/lib/auth";
 import { STATUS_LABEL, money, timeAgo } from "@/lib/format";
 import { MATCH_LABEL, canEditDesigns, candidateInfo, matchScoreLabel } from "@/lib/designs";
 import { CAN_SUBMIT, SUPPLIER_NAME, mergeKey, supplierStatusLabel } from "@/lib/fulfill";
-import { catalogForExtension, defaultProductTypeId, resolveVariant, typeLabel } from "@/lib/products";
+import { catalogForExtension, resolveVariant, typeLabel } from "@/lib/products";
 import { fileUrl, positionsLabel } from "@/lib/storage";
 import { colorHex } from "@/lib/colors";
 import { countryCode } from "@/lib/country";
@@ -16,7 +18,8 @@ import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
 import { CompareHost, CompareTrigger, type CompareEntry } from "@/components/Compare";
 import { BulkBar } from "./BulkBar";
 import { DensityToggle } from "@/components/Density";
-import { CheckAll, ExpandAll, RowToggle, TitleToggle } from "./RowToggle";
+import { CheckAll, ExpandAll, RowToggle } from "./RowToggle";
+import { OrderFilters, PageSize } from "./OrderFilters";
 import { SyncNowButton } from "../admin/printify/forms";
 import { confirmMatch, holdAction, priorityAction, rejectMatch, releaseAction, setDesigning, syncOne } from "./[id]/actions";
 import { CancelPrintifyButton, ItemOptionsForm, SendPinkButton, SubmitOrderButton } from "./[id]/forms";
@@ -68,8 +71,7 @@ type SP = {
   from?: string;
   to?: string;
   ship?: string;
-  prio?: string;
-  sort?: string;
+  t?: string;
   size?: string;
   page?: string;
 };
@@ -93,13 +95,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   if (allowed) base.push(allowed.length ? inArray(orders.accountId, allowed) : sql`false`);
   if (designer) base.push(inArray(orders.status, ["NEW", "NO_DESIGN", "DESIGNING", "CHECKING"]));
   if (sp.acc) base.push(eq(orders.accountId, sp.acc));
-  if (sp.from) base.push(gte(orders.createdAt, new Date(`${sp.from}T00:00:00+07:00`)));
-  if (sp.to) base.push(lte(orders.createdAt, new Date(`${sp.to}T23:59:59+07:00`)));
+  const range = orderTimeRange(sp.t, sp.from, sp.to);
+  if (range.from) base.push(gte(orders.createdAt, new Date(`${range.from}T00:00:00+07:00`)));
+  if (range.to) base.push(lte(orders.createdAt, new Date(`${range.to}T23:59:59+07:00`)));
   const now = new Date();
   if (sp.ship === "overdue") base.push(and(isNotNull(orders.shipByAt), lt(orders.shipByAt, now), sql`${orders.status} not in ('TRACKED','ADDED','DONE','CANCELLED')`)!);
   if (sp.ship === "soon")
     base.push(and(gte(orders.shipByAt, now), lt(orders.shipByAt, new Date(now.getTime() + 86400_000)), sql`${orders.status} not in ('TRACKED','ADDED','DONE','CANCELLED')`)!);
-  if (sp.prio === "1") base.push(eq(orders.priority, true));
 
   // Tìm: nhiều mã (cách nhau bởi dấu cách / phẩy / xuống dòng) → khớp chính xác mã đơn, tracking, Item ID
   const terms = (sp.q ?? "").split(/[\s,;]+/).map((t) => t.trim()).filter(Boolean).slice(0, 200);
@@ -152,7 +154,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
     ...srcCond,
   );
   const orderBy =
-    sp.sort === "ship"
+    // Tab đang xử lý: hạn ship gần nhất lên trước; tab khác: mới get trước. Đơn ưu tiên luôn ở trên.
+    ["design", "checking", "ready", "failed", "hold"].includes(tab.key)
       ? [desc(orders.priority), sql`${orders.shipByAt} asc nulls last`]
       : [desc(orders.priority), desc(orders.createdAt)];
 
@@ -164,7 +167,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       offset: (page - 1) * size,
       with: {
         account: { columns: { name: true } },
-        items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true, supplier: true } }, designRequest: true } },
+        items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true, supplier: true, providerTitle: true } }, designRequest: true } },
         fulfillments: { orderBy: [desc(fulfillments.createdAt)] },
       },
     }),
@@ -278,17 +281,12 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   // Cột Tracking chỉ hiện ở các tab đã đi đơn trở đi
   const showTracking = !["design", "checking", "ready"].includes(tab.key);
   const cols = 7 + (showTracking ? 1 : 0) + (editor ? 1 : 0);
-  const defaultTypeId = await defaultProductTypeId();
 
   return (
     <>
       <header className="row" style={{ justifyContent: "space-between" }}>
         <div>
           <h1>Đơn hàng</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {total} đơn{user.role === "SELLER" ? " từ các acc của bạn" : ""}
-            {designer ? " cần làm design" : ""}
-          </p>
         </div>
         {editor && (
           <div className="row">
@@ -331,58 +329,12 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         </div>
       )}
 
-      <form className="row filters" method="get">
-        <input type="hidden" name="tab" value={tab.key} />
-        {sp.src && <input type="hidden" name="src" value={sp.src} />}
-        <textarea
-          name="q"
-          rows={1}
-          defaultValue={sp.q}
-          placeholder="Tìm mã đơn, tracking, Item ID, tên khách… (dán nhiều mã cùng lúc)"
-          style={{ width: 340, resize: "vertical", minHeight: 40, paddingTop: 10 }}
-        />
-        <select name="acc" defaultValue={sp.acc ?? ""}>
-          <option value="">Tất cả acc</option>
-          {accounts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-        <select name="ship" defaultValue={sp.ship ?? ""}>
-          <option value="">Mọi hạn ship</option>
-          <option value="overdue">Quá hạn ship</option>
-          <option value="soon">Hết hạn trong 24 giờ</option>
-        </select>
-        <button className="btn secondary">Lọc</button>
-        <details className="morefilters" open={!!(sp.from || sp.to || sp.prio || sp.sort || sp.size)}>
-          <summary className="btn small secondary">Bộ lọc khác{sp.from || sp.to || sp.prio || sp.sort || sp.size ? " •" : ""}</summary>
-          <div className="panel">
-        <label className="inline">
-          Get từ <input type="date" name="from" defaultValue={sp.from} />
-        </label>
-        <label className="inline">
-          đến <input type="date" name="to" defaultValue={sp.to} />
-        </label>
-        <select name="prio" defaultValue={sp.prio ?? ""}>
-          <option value="">Mọi đơn</option>
-          <option value="1">Chỉ đơn ưu tiên</option>
-        </select>
-        <select name="sort" defaultValue={sp.sort ?? ""}>
-          <option value="">Mới get trước</option>
-          <option value="ship">Hạn ship gần nhất trước</option>
-        </select>
-        <select name="size" defaultValue={String(size)}>
-          <option value="50">50 / trang</option>
-          <option value="100">100 / trang</option>
-          <option value="200">200 / trang</option>
-        </select>
-          </div>
-        </details>
-        <Link className="btn small secondary" href={`/orders?tab=${tab.key}`} style={{ alignSelf: "center" }}>
-          Xoá lọc
-        </Link>
-      </form>
+      <OrderFilters
+        base={{ tab: tab.key, src: sp.src, size: sp.size }}
+        values={{ q: sp.q, acc: sp.acc, ship: sp.ship, t: sp.t, from: sp.from, to: sp.to }}
+        accounts={accounts}
+        total={total}
+      />
 
       {editor && tab.key === "design" && (countOf.get("NEW") ?? 0) > 0 && (
         <div className="row">
@@ -462,7 +414,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   <td>
                     <RowToggle id={o.id} />
                   </td>
-                  <td>
+                  <td className="dcell">
                     {first && (
                       <CompareTrigger k={first.id}>
                         {front?.previewPath ? (
@@ -499,9 +451,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     {o.priority && <span className="badge bad">Ưu tiên</span>}
                   </td>
                   <td style={{ maxWidth: 340 }}>
-                    <TitleToggle id={o.id} title={first?.title ?? "(không có sản phẩm)"} />
-                    <div className="tchips">
-                      {first?.productType && first.productType.id !== defaultTypeId && <span className="tchip pt">{typeLabel(first.productType)}</span>}
+                    <div className="tchips" title={first?.title ?? ""}>
+                      {first && !first.productType && <span className="tchip bad">Chưa chọn phôi</span>}
+                      {first?.productType && (
+                        <span className="tchip pt" title={first.title}>
+                          {typeLabel(first.productType)}
+                        </span>
+                      )}
                       {first?.color &&
                         (() => {
                           const hex = colorHex(first.color);
@@ -611,11 +567,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                                         #{it.design.code} {it.design.title}
                                       </Link>
                                     )}
-                                    {editor && (
-                                      <span className={`badge ${variantOk.get(it.id) ? "good" : "bad"}`}>
-                                        {variantOk.get(it.id) ? "Phôi có màu/size này" : "Chưa khớp phôi"}
-                                      </span>
-                                    )}
+                                    {editor && <SupplierBadge pt={it.productType} ok={!!variantOk.get(it.id)} />}
                                   </div>
                                   {it.designRequest && !(it.designId && ["EXACT", "CONFIRMED", "ORDER"].includes(it.matchType)) && (
                                     <div className="muted small">
@@ -714,7 +666,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                           {editor && f && !["TRACKED", "ADDED", "DONE"].includes(o.status) && (
                             <form action={syncOne}>
                               <input type="hidden" name="fulfillmentId" value={f.id} />
-                              <button className="btn small secondary">Đồng bộ đơn này</button>
+                              <button className="btn small secondary">Làm mới đơn này</button>
                             </form>
                           )}
                           {editor && f && (o.status === "CANCELLED" || o.status === "ON_HOLD") && ["on-hold", "pending", "cost-calculation", "new_order", "on_hold"].includes(f.status ?? "") && (
@@ -870,8 +822,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
 
       <CompareHost entries={compare} canAct={editor} />
 
-      {pages > 1 && (
-        <div className="row">
+      {total > 0 && (
+        <div className="pager">
           {page > 1 && (
             <Link className="btn small secondary" href={qs({ page: String(page - 1) })}>
               Trước
@@ -885,6 +837,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               Sau
             </Link>
           )}
+          <PageSize size={size} params={{ ...sp }} />
         </div>
       )}
     </>

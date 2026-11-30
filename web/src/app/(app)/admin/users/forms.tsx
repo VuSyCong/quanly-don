@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { useActionToast } from "@/components/Toast";
-import { changeRole, createUser, resetPassword } from "./actions";
+import { changeRole, createUser, deleteUser, resetPassword } from "./actions";
 
 export function CreateUserForm({ allowAdminRoles }: { allowAdminRoles: boolean }) {
   const [state, action, pending] = useActionState(createUser, undefined);
@@ -91,6 +91,26 @@ export function RoleForm({ userId, name, role, allowAdminRoles }: { userId: stri
         Đổi
       </button>
       {state?.error && <span className="badge bad" style={{ whiteSpace: "normal" }}>{state.error}</span>}
+    </form>
+  );
+}
+
+export function DeleteUserButton({ id, name }: { id: string; name: string }) {
+  const [state, action, pending] = useActionState(deleteUser, undefined);
+  useActionToast(state);
+  return (
+    <form
+      action={action}
+      style={{ marginTop: 6 }}
+      onSubmit={(e) => {
+        if (!window.confirm(`Xoá hẳn tài khoản ${name}? Không khôi phục được. Lịch sử việc họ đã làm vẫn giữ.`)) e.preventDefault();
+      }}
+    >
+      <input type="hidden" name="id" value={id} />
+      <button className="btn small danger" disabled={pending}>
+        {pending ? "Đang xoá…" : "Xoá"}
+      </button>
+      {state?.error && <div className="badge bad" style={{ whiteSpace: "normal", marginTop: 4 }}>{state.error}</div>}
     </form>
   );
 }

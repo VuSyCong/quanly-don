@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Alert } from "@/lib/alerts";
 
@@ -12,16 +11,13 @@ export function Topbar({
   name,
   role,
   alerts,
-  canSearch,
   logoutAction,
 }: {
   name: string;
   role: string;
   alerts: Alert[];
-  canSearch: boolean;
   logoutAction: () => Promise<void>;
 }) {
-  const router = useRouter();
   const [open, setOpen] = useState<"bell" | "user" | null>(null);
   const [dark, setDark] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -62,23 +58,6 @@ export function Topbar({
           <path {...I} d="M4 7h16M4 12h16M4 17h16" />
         </svg>
       </button>
-      {canSearch && (
-        <form
-          className="tbsearch"
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const q = String(new FormData(e.currentTarget).get("q") ?? "").trim();
-            if (q) router.push(`/orders?q=${encodeURIComponent(q)}`);
-          }}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-            <circle {...I} cx="11" cy="11" r="7" />
-            <path {...I} d="M21 21l-4-4" />
-          </svg>
-          <input name="q" aria-label="Tìm nhanh đơn" placeholder="Tìm mã đơn, tên khách, tracking, Item ID…" />
-        </form>
-      )}
       <div className="tbgrow" />
       <button type="button" className="tbicon" aria-label={dark ? "Chuyển sang nền sáng" : "Chuyển sang nền tối"} title={dark ? "Nền sáng" : "Nền tối"} onClick={toggleDark}>
         {dark ? (

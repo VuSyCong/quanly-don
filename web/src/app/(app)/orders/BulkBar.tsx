@@ -8,7 +8,7 @@ import { toast } from "@/components/Toast";
 type Types = { id: string; name: string; colors: string[] }[];
 
 /**
- * Thanh thao tác hàng loạt: chỉ hiện (nổi ở đáy màn hình) khi đã tick đơn; nút chính đổi theo tab.
+ * Thanh thao tác hàng loạt: hiện ở đầu bảng (dính dưới thanh trên cùng khi cuộn) khi đã tick đơn; nút chính đổi theo tab.
  * Các ô chọn trong bảng gắn vào form này bằng thuộc tính form="bulk".
  */
 export function BulkBar({ types, tab, canDelete }: { types: Types; tab: string; canDelete?: boolean }) {
@@ -64,14 +64,10 @@ export function BulkBar({ types, tab, canDelete }: { types: Types; tab: string; 
 
   return (
     <>
-      <form id="bulk" action={action} className={`bulkfloat ${n ? "show" : ""}`}>
+      <form id="bulk" action={action} className={`bulkbar ${n ? "show" : ""}`}>
         <span>
           Đã chọn <strong>{n}</strong> đơn
         </span>
-        <button type="button" className="btn small secondary" onClick={clearAll}>
-          Bỏ chọn
-        </button>
-        <span className="sepv" />
         {designTab && (
           <>
             <button className="btn small" name="op" value="pink" disabled={pending || !n}>
@@ -92,7 +88,6 @@ export function BulkBar({ types, tab, canDelete }: { types: Types; tab: string; 
             </label>
           </>
         )}
-        {readyTab && optionsForm}
         <details className="more">
           <summary className="btn small secondary">⋯ Thêm</summary>
           <div className="morebox">
@@ -118,7 +113,7 @@ export function BulkBar({ types, tab, canDelete }: { types: Types; tab: string; 
             <button className="btn small secondary" name="op" value="release" disabled={pending || !n}>
               Bỏ tạm giữ
             </button>
-            {!readyTab && <div className="row">{optionsForm}</div>}
+            <div className="row">{optionsForm}</div>
             <button className="btn small secondary" formAction="/api/orders/export" formMethod="post" formTarget="_blank" disabled={!n}>
               Xuất Excel
             </button>
@@ -137,6 +132,9 @@ export function BulkBar({ types, tab, canDelete }: { types: Types; tab: string; 
             )}
           </div>
         </details>
+        <button type="button" className="btn small ghost" onClick={clearAll}>
+          Bỏ chọn
+        </button>
         {pending && <span className="muted">Đang xử lý…</span>}
       </form>
 

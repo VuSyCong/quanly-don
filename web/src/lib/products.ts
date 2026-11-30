@@ -115,3 +115,8 @@ export async function resolveVariant(productTypeId: string | null, color: string
   const s = normalizeSize(size);
   return rows.find((r) => norm(r.color) === c && normalizeSize(r.size) === s) ?? null;
 }
+
+/** "Printify · SwiftPOD" / "Mango · …" — nhà cung cấp + nhà in của phôi. */
+export function supplierLabel(t: { supplier: string; name: string; providerTitle?: string | null }) {
+  return `${t.supplier === "MANGO" ? "Mango" : "Printify"} · ${t.providerTitle || t.name}`;
+}

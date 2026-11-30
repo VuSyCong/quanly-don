@@ -22,7 +22,7 @@ export const DESIGN_STATUS_LABEL: Record<string, { text: string; tone: string }>
 
 export const MATCH_LABEL: Record<string, { text: string; tone: string }> = {
   EXACT: { text: "Khớp Item ID", tone: "good" },
-  CONFIRMED: { text: "Đã xác nhận", tone: "good" },
+  CONFIRMED: { text: "Đã chọn design", tone: "good" },
   ORDER: { text: "Design riêng đơn", tone: "good" },
   POSSIBLE: { text: "Có thể khớp", tone: "warn" },
   NONE: { text: "Chưa có design", tone: "bad" },

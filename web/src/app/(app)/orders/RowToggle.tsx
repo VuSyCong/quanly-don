@@ -2,6 +2,14 @@
 
 import { useState } from "react";
 
+/** Mở/thu dòng chi tiết; khi mở thì ẩn ảnh design ở dòng chính (đã có ảnh to bên dưới). */
+function setRow(row: HTMLElement, open: boolean) {
+  row.hidden = !open;
+  const main = row.previousElementSibling;
+  main?.classList.toggle("expanded", open);
+  main?.querySelector("button.rowtoggle")?.classList.toggle("open", open);
+}
+
 /** Nút mở/thu phần chi tiết của một dòng đơn (dòng chi tiết có id="x-<orderId>"). */
 export function RowToggle({ id }: { id: string }) {
   return (
@@ -9,11 +17,9 @@ export function RowToggle({ id }: { id: string }) {
       type="button"
       className="rowtoggle"
       aria-label="Mở rộng / thu gọn"
-      onClick={(e) => {
+      onClick={() => {
         const row = document.getElementById(`x-${id}`);
-        if (!row) return;
-        row.hidden = !row.hidden;
-        e.currentTarget.classList.toggle("open", !row.hidden);
+        if (row) setRow(row, row.hidden);
       }}
     >
       ▸
@@ -29,8 +35,7 @@ export function ExpandAll() {
       className="iconbtn"
       title={open ? "Thu gọn tất cả" : "Mở rộng tất cả"}
       onClick={() => {
-        document.querySelectorAll<HTMLTableRowElement>("tr.xrow").forEach((r) => (r.hidden = open));
-        document.querySelectorAll<HTMLButtonElement>("button.rowtoggle").forEach((b) => b.classList.toggle("open", !open));
+        document.querySelectorAll<HTMLTableRowElement>("tr.xrow").forEach((r) => setRow(r, !open));
         setOpen(!open);
       }}
     >
@@ -62,9 +67,7 @@ export function TitleToggle({ id, title }: { id: string; title: string }) {
       className="title1 titlebtn"
       onClick={() => {
         const row = document.getElementById(`x-${id}`);
-        if (!row) return;
-        row.hidden = !row.hidden;
-        row.previousElementSibling?.querySelector("button.rowtoggle")?.classList.toggle("open", !row.hidden);
+        if (row) setRow(row, row.hidden);
       }}
     >
       {title}

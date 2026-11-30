@@ -3,8 +3,8 @@ import { ROLE_LABEL } from "@/lib/format";
 import { asc } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { saveAssignments, toggleActive } from "./actions";
-import { CreateUserForm, ResetPasswordForm, RoleForm } from "./forms";
+import { toggleActive } from "./actions";
+import { CreateUserForm, DeleteUserButton, ResetPasswordForm, RoleForm } from "./forms";
 
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ locked?: string }> }) {
@@ -12,9 +12,8 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const me = await requireUser(["ADMIN", "SUBADMIN"]);
   const users = await db.query.users.findMany({
     orderBy: [asc(schema.users.role), asc(schema.users.name)],
-    with: { fulfillAssigned: true, accounts: { columns: { id: true } } },
+    with: { accounts: { columns: { id: true } } },
   });
-  const sellers = users.filter((u) => u.role === "SELLER");
   const lockedCount = users.filter((u) => !u.active).length;
   const shown = showLocked ? users : users.filter((u) => u.active);
 
@@ -22,7 +21,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
     <>
       <header>
         <h1>Người dùng và phân quyền</h1>
-        <p className="muted">Tạo tài khoản, khoá tài khoản, và phân công seller cho người fulfill.</p>
+        <p className="muted">Tạo tài khoản, khoá tài khoản. Người fulfill xem và đi đơn cho tất cả seller.</p>
       </header>
 
       {lockedCount > 0 && (
@@ -60,7 +59,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   </td>
                   <td className="muted">
                     {u.role === "SELLER" && `${u.accounts.length} acc eBay`}
-                    {u.role === "FULFILL" && `${u.fulfillAssigned.length} seller`}
+                    {u.role === "FULFILL" && "Tất cả đơn"}
                     {u.role === "DESIGNER" && "Đơn cần design"}
                   </td>
                   <td>
@@ -71,6 +70,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                         <button className="btn small secondary">{u.active ? "Khoá" : "Mở khoá"}</button>
                       )}
                     </form>
+                    {!u.active && u.id !== me.id && (me.role === "ADMIN" || ["SELLER", "FULFILL", "DESIGNER"].includes(u.role)) && (
+                      <DeleteUserButton id={u.id} name={u.name} />
+                    )}
                   </td>
                   <td>
                     <ResetPasswordForm id={u.id} />
@@ -87,30 +89,6 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         </section>
       </div>
 
-      <section className="card">
-        <h2>Phân công seller cho người fulfill</h2>
-        <p className="muted">Giữ Ctrl (hoặc Cmd) để chọn nhiều seller.</p>
-        <div className="grid2">
-          {users
-            .filter((u) => u.role === "FULFILL")
-            .map((f) => (
-              <form key={f.id} action={saveAssignments} className="form">
-                <input type="hidden" name="fulfillId" value={f.id} />
-                <label>
-                  {f.name}
-                  <select name="sellerIds" multiple defaultValue={f.fulfillAssigned.map((a) => a.sellerId)}>
-                    {sellers.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button className="btn small">Lưu phân công</button>
-              </form>
-            ))}
-        </div>
-      </section>
     </>
   );
 }

@@ -2,8 +2,9 @@ import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser, isAdminLike } from "@/lib/auth";
-import { designCostRows, nonUsdCount, presetRange, reshipCostRows, revenueRows, type Filter } from "@/lib/revenue";
+import { designCostRows, nonUsdCount, orderCountRows, presetRange, reshipCostRows, revenueRows, type Filter } from "@/lib/revenue";
 import { DailyChart } from "./DailyChart";
+import { OrdersChart } from "./OrdersChart";
 
 const usd = (n: number) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "—");
@@ -46,6 +47,135 @@ export default async function DashboardPage({
   if (admin && sp.seller) accountIds = accounts.filter((a) => a.sellerId === sp.seller).map((a) => a.id);
   if (sp.acc && accounts.some((a) => a.id === sp.acc)) accountIds = [sp.acc];
   const f: Filter = { from: r.from, to: r.to, accountIds };
+  const qsBase = (extra: Record<string, string | undefined>) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries({ seller: sp.seller, acc: sp.acc, ...extra })) if (v) p.set(k, v);
+    return `/dashboard?${p}`;
+  };
+
+  // Số đơn theo ngày × acc (mọi loại tiền) — biểu đồ số đơn, và toàn bộ trang "Thống kê đơn" của seller
+  const counts = await orderCountRows(f);
+  const dayList: string[] = [];
+  for (let t = Date.parse(r.from + "T00:00:00Z"); t <= Date.parse(r.to + "T00:00:00Z"); t += 86400_000) dayList.push(new Date(t).toISOString().slice(0, 10));
+  const dayIdx = new Map(dayList.map((d, i) => [d, i]));
+  const totalLine = dayList.map(() => 0);
+  const accLines = new Map<string, number[]>();
+  const accCount = new Map<string, { orders: number; cancelled: number; items: number }>();
+  const cnt = { orders: 0, cancelled: 0, items: 0 };
+  for (const c of counts) {
+    const i = dayIdx.get(c.day);
+    if (i !== undefined) {
+      totalLine[i] += c.orders;
+      (accLines.get(c.accountId) ?? accLines.set(c.accountId, dayList.map(() => 0)).get(c.accountId)!)[i] += c.orders;
+    }
+    const a = accCount.get(c.accountId) ?? accCount.set(c.accountId, { orders: 0, cancelled: 0, items: 0 }).get(c.accountId)!;
+    for (const x of [a, cnt]) {
+      x.orders += c.orders;
+      x.cancelled += c.cancelled;
+      x.items += c.items;
+    }
+  }
+  const chartAccounts = [...accLines.entries()]
+    .map(([id, values]) => ({ id, name: accName.get(id) ?? id, values, sum: values.reduce((a, b) => a + b, 0) }))
+    .sort((a, b) => b.sum - a.sum)
+    .map(({ id, name, values }) => ({ id, name, values }));
+  const ordersChart = (
+    <section className="card">
+      <h2 style={{ marginTop: 0 }}>Số đơn theo ngày</h2>
+      <OrdersChart days={dayList} total={totalLine} accounts={chartAccounts} />
+    </section>
+  );
+  const filterForm = (
+      <form className="row" method="get">
+        <input type="hidden" name="range" value="custom" />
+        <input type="date" name="from" defaultValue={r.from} />
+        <span className="muted">→</span>
+        <input type="date" name="to" defaultValue={r.to} />
+        {admin && (
+          <select name="seller" defaultValue={sp.seller ?? ""}>
+            <option value="">Tất cả seller</option>
+            {sellers.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <select name="acc" defaultValue={sp.acc ?? ""}>
+          <option value="">Tất cả acc</option>
+          {accounts
+            .filter((a) => !sp.seller || a.sellerId === sp.seller)
+            .map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+        </select>
+        <button className="btn secondary">Xem</button>
+      </form>
+  );
+  const presetTabs = (
+      <nav className="tabs">
+        {PRESETS.map(([k, t]) => (
+          <Link key={k} href={qsBase({ range: k })} className={r.preset === k ? "on" : ""}>
+            {t}
+          </Link>
+        ))}
+      </nav>
+  );
+  const rangeText = `Từ ${r.from.split("-").reverse().join("/")} đến ${r.to.split("-").reverse().join("/")} theo ngày bán (giờ Việt Nam).`;
+
+  // Seller: chỉ xem số đơn, không xem tiền tổng hợp
+  if (!admin)
+    return (
+      <>
+        <header>
+          <h1>Thống kê đơn</h1>
+          <p className="muted">{rangeText}</p>
+        </header>
+        {presetTabs}
+        {filterForm}
+        <div className="kpis">
+          <div className="kpi">
+            <div className="lbl">Tổng đơn</div>
+            <div className="val">{cnt.orders}</div>
+            <div className="sub">
+              {cnt.items} sản phẩm{cnt.cancelled ? ` · ${cnt.cancelled} đơn huỷ` : ""}
+            </div>
+          </div>
+        </div>
+        {ordersChart}
+        <section className="card">
+          <h2 style={{ marginTop: 0 }}>Theo acc</h2>
+          {accCount.size ? (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Acc eBay</th>
+                  <th className="num">Đơn</th>
+                  <th className="num">Huỷ</th>
+                  <th className="num">Sản phẩm</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...accCount.entries()]
+                  .sort((a, b) => b[1].orders - a[1].orders)
+                  .map(([k, a]) => (
+                    <tr key={k}>
+                      <td>{accName.get(k) ?? k}</td>
+                      <td className="num">{a.orders}</td>
+                      <td className="num">{a.cancelled || "—"}</td>
+                      <td className="num">{a.items}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="muted">Chưa có đơn trong khoảng này.</p>
+          )}
+        </section>
+      </>
+    );
 
   const [rows, dcost, nonUsd, rcost] = await Promise.all([revenueRows(f), designCostRows(f), nonUsdCount(f), reshipCostRows(f)]);
 
@@ -89,11 +219,6 @@ export default async function DashboardPage({
       for (const k of Object.keys(a) as (keyof Agg)[]) s[k] += a[k];
     }
 
-  const qs = (extra: Record<string, string | undefined>) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ seller: sp.seller, acc: sp.acc, ...extra })) if (v) p.set(k, v);
-    return `/dashboard?${p}`;
-  };
   const tableRows = (m: Map<string, Agg>, label: (k: string) => string) =>
     [...m.entries()]
       .sort((a, b) => b[1].earnings - a[1].earnings)
@@ -138,40 +263,8 @@ export default async function DashboardPage({
         </p>
       </header>
 
-      <nav className="tabs">
-        {PRESETS.map(([k, t]) => (
-          <Link key={k} href={qs({ range: k })} className={r.preset === k ? "on" : ""}>
-            {t}
-          </Link>
-        ))}
-      </nav>
-      <form className="row" method="get">
-        <input type="hidden" name="range" value="custom" />
-        <input type="date" name="from" defaultValue={r.from} />
-        <span className="muted">→</span>
-        <input type="date" name="to" defaultValue={r.to} />
-        {admin && (
-          <select name="seller" defaultValue={sp.seller ?? ""}>
-            <option value="">Tất cả seller</option>
-            {sellers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <select name="acc" defaultValue={sp.acc ?? ""}>
-          <option value="">Tất cả acc</option>
-          {accounts
-            .filter((a) => !sp.seller || a.sellerId === sp.seller)
-            .map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-        </select>
-        <button className="btn secondary">Xem</button>
-      </form>
+      {presetTabs}
+      {filterForm}
 
       <div className="kpis">
         <div className="kpi">
@@ -220,8 +313,10 @@ export default async function DashboardPage({
       )}
       {nonUsd > 0 && <div className="notice">{nonUsd} đơn không phải USD không được tính.</div>}
 
+      {ordersChart}
+
       <section className="card">
-        <h2 style={{ marginTop: 0 }}>Theo ngày</h2>
+        <h2 style={{ marginTop: 0 }}>Doanh thu theo ngày</h2>
         <DailyChart days={days} />
       </section>
 

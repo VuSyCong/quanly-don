@@ -15,7 +15,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         {/* Áp chế độ tối / mật độ bảng trước khi vẽ trang để không bị nháy */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var d=document.documentElement;var t=localStorage.getItem("qld-theme");if(t==="dark")d.classList.add("dark");if(localStorage.getItem("qld-density")==="roomy")d.classList.add("roomy");if(localStorage.getItem("qld-nav-pinned")==="1")d.classList.add("nav-pinned")}catch(e){}`,
+            __html: `try{var d=document.documentElement;var t=localStorage.getItem("qld-theme");if(t==="dark")d.classList.add("dark");if(localStorage.getItem("qld-nav-pinned")==="1")d.classList.add("nav-pinned")}catch(e){}`,
           }}
         />
       </head>

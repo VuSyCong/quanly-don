@@ -2,7 +2,7 @@
 
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
 import type { Role } from "@/db/schema";
@@ -123,4 +123,30 @@ export async function changeRole(_prev: State, formData: FormData): Promise<Stat
   await logActivity(actor.id, "user_role_change", target.id, { from: target.role, to: role });
   revalidatePath("/admin/users");
   return { ok: `Đã đổi ${target.name} sang vai trò mới.` };
+}
+
+/** Xoá hẳn người dùng đã khoá. Lịch sử giữ nguyên (người làm hiện là "Người dùng đã xoá"). */
+export async function deleteUser(_prev: State, formData: FormData): Promise<State> {
+  const actor = await requireUser(["ADMIN", "SUBADMIN"]);
+  const target = await findUser(String(formData.get("id")));
+  if (!target) return { error: "Không tìm thấy người dùng." };
+  if (target.id === actor.id) return { error: "Không tự xoá chính mình." };
+  if (target.active) return { error: "Khoá tài khoản trước rồi mới xoá." };
+  if (!canManageRole(actor.role, target.role)) return { error: "Bạn không có quyền xoá người này." };
+  const accs = await db.select({ name: schema.ebayAccounts.name }).from(schema.ebayAccounts).where(eq(schema.ebayAccounts.sellerId, target.id));
+  if (accs.length) return { error: `${target.name} còn ${accs.length} acc eBay. Chuyển acc sang seller khác trước.` };
+  const { designs, designRequests, fulfillments, activityLogs, importJobs } = schema;
+  await db.transaction(async (tx) => {
+    await tx.update(designs).set({ createdBy: null }).where(eq(designs.createdBy, target.id));
+    await tx.update(designs).set({ checkedBy: null }).where(eq(designs.checkedBy, target.id));
+    await tx.update(designRequests).set({ createdBy: null }).where(eq(designRequests.createdBy, target.id));
+    await tx.update(fulfillments).set({ createdBy: null }).where(eq(fulfillments.createdBy, target.id));
+    await tx.update(activityLogs).set({ userId: null }).where(eq(activityLogs.userId, target.id));
+    await tx.update(importJobs).set({ createdBy: null }).where(eq(importJobs.createdBy, target.id));
+    await tx.delete(fulfillAssignments).where(or(eq(fulfillAssignments.fulfillId, target.id), eq(fulfillAssignments.sellerId, target.id)));
+    await tx.delete(users).where(eq(users.id, target.id));
+  });
+  await logActivity(actor.id, "user_delete", undefined, { name: target.name, email: target.email, role: target.role });
+  revalidatePath("/admin/users");
+  return { ok: `Đã xoá ${target.name}.` };
 }

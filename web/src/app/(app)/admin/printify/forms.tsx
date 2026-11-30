@@ -46,7 +46,7 @@ export function SyncNowButton() {
   return (
     <form action={action} className="row">
       <button className="btn small secondary" disabled={pending}>
-        {pending ? "Đang đồng bộ…" : "Đồng bộ ngay"}
+        {pending ? "Đang làm mới…" : "Làm mới"}
       </button>
       {s?.error && <span className="badge bad">{s.error}</span>}
       {s?.ok && <span className="badge good">{s.ok}</span>}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SupplierBadge } from "@/components/SupplierBadge";
 import { originalUrl } from "@/lib/filecache";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
@@ -27,7 +28,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
     where: eq(schema.orders.id, id),
     with: {
       account: { with: { seller: { columns: { name: true } } } },
-      items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true, supplier: true } }, designRequest: true } },
+      items: { with: { design: { with: { files: true } }, productType: { columns: { id: true, name: true, supplier: true, providerTitle: true } }, designRequest: true } },
       fulfillments: { orderBy: [desc(schema.fulfillments.createdAt)], with: { creator: { columns: { name: true } } } },
     },
   });
@@ -183,11 +184,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                     <span className="muted">Đi đơn:</span>
                     <strong>{it.productType ? typeLabel(it.productType) : "chưa chọn phôi"}</strong>
                     <span>· {it.color ?? "chưa có màu"} · {it.size ?? "chưa có size"}</span>
-                    {variantOk.get(it.id) ? (
-                      <span className="badge good">Phôi có màu/size này</span>
-                    ) : (
-                      <span className="badge bad">Chưa khớp phôi</span>
-                    )}
+                    <SupplierBadge pt={it.productType} ok={!!variantOk.get(it.id)} />
                   </div>
                   {editor && !activeF && (
                     <details>
@@ -335,7 +332,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
           {editor && activeF && (
             <form action={syncOne} style={{ marginTop: 10 }}>
               <input type="hidden" name="fulfillmentId" value={activeF.id} />
-              <button className="btn small secondary">Đồng bộ đơn này</button>
+              <button className="btn small secondary">Làm mới đơn này</button>
             </form>
           )}
           {lastError && !activeF && <div className="notice bad" style={{ marginBottom: 10 }}>Lần đi đơn trước lỗi: {lastError.error}</div>}
@@ -393,7 +390,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
                         <div className="row">
                           <form action={syncOne}>
                             <input type="hidden" name="fulfillmentId" value={r.id} />
-                            <button className="btn small secondary">Đồng bộ</button>
+                            <button className="btn small secondary">Làm mới</button>
                           </form>
                           {["on-hold", "pending", "cost-calculation", "new_order", "on_hold"].includes(r.status ?? "") && <CancelPrintifyButton fulfillmentId={r.id} />}
                         </div>

@@ -146,3 +146,43 @@ export function presetRange(p: string | undefined, from?: string, to?: string) {
       return { preset: "30d", from: todayVN(-29), to: t };
   }
 }
+
+/** Khoảng "Thời gian" ở trang Đơn hàng (tuần tính từ thứ Hai). Không chọn → không lọc. */
+export function orderTimeRange(t: string | undefined, from?: string, to?: string): { from?: string; to?: string } {
+  const today = todayVN();
+  const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7; // 0 = thứ Hai
+  const ok = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  switch (t) {
+    case "today":
+      return { from: today, to: today };
+    case "week":
+      return { from: todayVN(-dow), to: today };
+    case "lastweek":
+      return { from: todayVN(-dow - 7), to: todayVN(-dow - 1) };
+    case "month":
+    case "lastmonth": {
+      const r = presetRange(t);
+      return { from: r.from, to: r.to };
+    }
+    case "custom":
+      return { from: ok(from) ? from : undefined, to: ok(to) ? to : undefined };
+    default:
+      return {};
+  }
+}
+
+/** Số đơn theo ngày bán × acc (mọi loại tiền) — cho biểu đồ số đơn và thống kê của seller. */
+export async function orderCountRows(f: Filter) {
+  const rows = await db.execute<Record<string, string | number | null>>(sql`
+    select to_char(o.sold_at at time zone ${VN_TZ}, 'YYYY-MM-DD') as day,
+           o.account_id as "accountId",
+           count(*) filter (where o.status <> 'CANCELLED')::int as orders,
+           count(*) filter (where o.status = 'CANCELLED')::int as cancelled,
+           coalesce(sum(it.qty) filter (where o.status <> 'CANCELLED'), 0)::int as items
+    from orders o
+    left join lateral (select sum(i.quantity) as qty from order_items i where i.order_id = o.id) it on true
+    where ${inRange(sql`o.sold_at`, f)} and ${accCond(f, sql`o.account_id`)}
+    group by 1, 2
+    order by 1`);
+  return rows.map((r) => ({ day: String(r.day), accountId: String(r.accountId), orders: Number(r.orders), cancelled: Number(r.cancelled), items: Number(r.items) }));
+}

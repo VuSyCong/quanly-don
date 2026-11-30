@@ -20,7 +20,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   // Doanh thu đứng đầu (admin, seller), rồi tới Đơn hàng
   const items: NavItem[] = [];
-  if (admin || user.role === "SELLER") items.push({ href: "/dashboard", match: "/dashboard", label: "Doanh thu", icon: "chart" });
+  if (admin || user.role === "SELLER") items.push({ href: "/dashboard", match: "/dashboard", label: admin ? "Doanh thu" : "Thống kê đơn", icon: "chart" });
   items.push({ href: "/orders", match: "/orders", label: "Đơn hàng", icon: "truck" });
   if (canUploadDesigns(user.role))
     items.push({ href: checking ? "/designs?tab=CHECKING" : "/designs", match: "/designs", label: "Thư viện design", icon: "image", count: checking });
@@ -47,7 +47,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <Sidebar items={items} who={`${ROLE_LABEL[user.role]} · ${user.name}`} admin={admin} logoutAction={logout} />
       <div className="navscrim" aria-hidden="true" />
       <div className="content">
-      <Topbar name={user.name} role={ROLE_LABEL[user.role]} alerts={alerts} canSearch logoutAction={logout} />
+      <Topbar name={user.name} role={ROLE_LABEL[user.role]} alerts={alerts} logoutAction={logout} />
       <main className="main">
         {disk && disk.pct >= 80 && (
           <div className="notice bad">

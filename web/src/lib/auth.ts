@@ -5,7 +5,7 @@ import { db, schema } from "./db";
 import type { Role } from "@/db/schema";
 import { SESSION_COOKIE, verifySession } from "./session";
 
-const { users, ebayAccounts, fulfillAssignments, activityLogs } = schema;
+const { users, ebayAccounts, activityLogs } = schema;
 
 export type CurrentUser = typeof users.$inferSelect;
 
@@ -33,17 +33,9 @@ export const isAdminLike = (role: Role) => role === "ADMIN" || role === "SUBADMI
  * null = được xem tất cả (admin, admin phụ); seller: acc của mình; fulfill: acc của seller được phân công.
  */
 export async function allowedAccountIds(user: { id: string; role: Role }): Promise<string[] | null> {
-  // Admin, admin phụ và designer xem được mọi acc (designer bị ẩn địa chỉ, tiền ở giao diện)
-  if (isAdminLike(user.role) || user.role === "DESIGNER") return null;
-  let sellerIds: string[] = [user.id];
-  if (user.role === "FULFILL") {
-    const rows = await db
-      .select({ sellerId: fulfillAssignments.sellerId })
-      .from(fulfillAssignments)
-      .where(eq(fulfillAssignments.fulfillId, user.id));
-    sellerIds = rows.map((r) => r.sellerId);
-    if (sellerIds.length === 0) return [];
-  }
+  // Admin, admin phụ, fulfill (đi đơn cho tất cả seller) và designer xem được mọi acc
+  if (isAdminLike(user.role) || user.role === "DESIGNER" || user.role === "FULFILL") return null;
+  const sellerIds: string[] = [user.id];
   const accs = await db
     .select({ id: ebayAccounts.id })
     .from(ebayAccounts)
