@@ -113,6 +113,8 @@ export async function POST(req: Request) {
       const match = current.find(
         (c) => c.itemId === it.itemId && (c.transactionId ?? null) === (it.transactionId ?? null),
       );
+      // Ảnh đổi thì tính lại dấu ảnh
+      if (match && (match.imageUrl ?? null) !== (it.imageUrl ?? null)) values.imageHash = null;
       if (match) await tx.update(orderItems).set(values).where(eq(orderItems.id, match.id));
       else await tx.insert(orderItems).values({ ...(values as typeof orderItems.$inferInsert), orderId: row.id });
       // Nhớ lựa chọn theo Item ID cho lần sau

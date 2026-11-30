@@ -1,4 +1,4 @@
-import { eq, isNotNull, isNull, and } from "drizzle-orm";
+import { eq, isNotNull, isNull, and, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 import { rematchOpenOrders } from "./matching";
 import { parseShipBy, shipRef } from "./shipby";
@@ -51,6 +51,14 @@ export function startupRematch() {
       // Ngày bán dạng thời điểm cho đơn cũ (lọc doanh thu)
       const rows = await db.select({ id: schema.orders.id, soldDate: schema.orders.soldDate, createdAt: schema.orders.createdAt }).from(schema.orders).where(isNull(schema.orders.soldAt));
       for (const r of rows) await db.update(schema.orders).set({ soldAt: shipRef(r.soldDate, r.createdAt) }).where(eq(schema.orders.id, r.id));
+      // Ảnh sản phẩm bị lấy nhầm (cùng 1 ảnh cho nhiều sản phẩm khác nhau): xoá để lần get sau lấy lại đúng
+      const bad = await db.execute(sql`
+        update order_items set image_url = null, image_hash = null
+        where image_url in (
+          select image_url from order_items where image_url is not null
+          group by image_url having count(distinct item_id) >= 3
+        )`);
+      if (bad.count) console.log(`Đã xoá ${bad.count} ảnh sản phẩm bị lấy nhầm`);
       await backfillImageHashes();
       // Phiên nhập design đang chạy dở trước khi khởi động lại → chạy tiếp
       const { kickImportWorker } = await import("./importer");

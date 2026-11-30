@@ -22,10 +22,20 @@
     return h ? h.textContent.replace(/^\s*Ship by\s*/i, "").trim() : null;
   }
 
-  function imagesFromDom() {
-    return [...document.querySelectorAll("img")]
-      .map((i) => i.currentSrc || i.src || "")
-      .filter((s) => /i\.ebayimg\.com\/images\//.test(s));
+  const srcOf = (i) => i.currentSrc || i.src || i.getAttribute("data-src") || "";
+  const isEbayImg = (s) => /i\.ebayimg\.com\/(images|thumbs)\//.test(s);
+
+  /** Ảnh trên trang thuộc đúng sản phẩm: ảnh nằm cùng khối với link tới Item ID đó. */
+  function imageForItem(itemId) {
+    if (!itemId) return null;
+    for (const a of document.querySelectorAll(`a[href*="${itemId}"]`)) {
+      let el = a;
+      for (let up = 0; el && up < 6; up++, el = el.parentElement) {
+        const img = [...el.querySelectorAll("img")].find((i) => isEbayImg(srcOf(i)));
+        if (img) return srcOf(img);
+      }
+    }
+    return null;
   }
 
   function collect() {
@@ -33,8 +43,8 @@
     const order = window.QLDParse.parseOrder(texts);
     if (!order || !order.ebayOrderId) return null;
     order.shipBy = shipByFromDom();
-    const imgs = imagesFromDom();
-    order.items.forEach((it, i) => (it.imageUrl = imgs[i] || imgs[0] || null));
+    // Ưu tiên ảnh trong dữ liệu đơn; không có thì tìm ảnh cạnh link sản phẩm. Không đoán bừa ảnh khác trên trang.
+    order.items.forEach((it) => (it.imageUrl = it.imageUrl || imageForItem(it.itemId) || null));
     order.items = order.items.filter((it) => it.itemId);
     order.pageAccount = Q.pageAccount();
     return order;

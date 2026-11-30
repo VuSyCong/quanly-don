@@ -51,6 +51,20 @@
   }
   const byType = (root, t) => findAll(root, (d) => d._type === t);
 
+  /** Link ảnh eBay đầu tiên nằm trong một khối dữ liệu (ảnh của chính sản phẩm). */
+  function firstImage(o) {
+    const IMG = /^https?:\/\/i\.ebayimg\.com\/(images|thumbs)\//;
+    let found = null;
+    (function walk(v) {
+      if (found || v == null) return;
+      if (typeof v === "string") {
+        if (IMG.test(v)) found = v;
+      } else if (Array.isArray(v)) v.forEach(walk);
+      else if (typeof v === "object") for (const k in v) walk(v[k]);
+    })(o);
+    return found;
+  }
+
   /** Ghép chữ từ một đối tượng hiển thị của eBay (textSpans / text / value...). */
   function text(o) {
     if (o == null) return null;
@@ -113,7 +127,8 @@
         transactionId: params.transactionId || null,
         variationId: params.variationId || null,
         title: clean(text(info.title)) || "",
-        imageUrl: null,
+        // Ảnh lấy ngay trong dữ liệu của sản phẩm đó (không lấy ảnh đầu tiên trên trang)
+        imageUrl: firstImage(card),
         variation,
         quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
         price: money(text(card.soldPrice)).amount,
