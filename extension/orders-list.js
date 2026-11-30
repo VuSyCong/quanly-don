@@ -1,5 +1,6 @@
 // Trang Orders (All orders...): gắn nhãn "Cần get" / "Đã get" cho từng đơn đang hiển thị,
 // và hiện tracking (khi web đã có) cạnh nút "+ Add tracking": bấm vào sẽ copy số tracking và mở hộp Add tracking.
+// Đơn chỉ thành "Đã add lên eBay" khi tiện ích đọc thấy số tracking đó đã nằm trên đơn eBay.
 (function () {
   const Q = window.QLD;
   let lastKey = "";
@@ -28,6 +29,9 @@
     if (k && (k.status === "ON_HOLD" || k.status === "CANCELLED")) {
       b.textContent = (Q.STATUS[k.status] || k.status) + (k.hold ? " · " + k.hold : "");
       b.className = "qld-badge qld-badge-warn";
+    } else if (k && k.mismatch) {
+      b.textContent = "Tracking trên eBay khác web (" + k.mismatch + ")";
+      b.className = "qld-badge qld-badge-warn";
     } else if (k) {
       b.textContent = "Đã get · " + (Q.STATUS[k.status] || k.status);
       b.className = "qld-badge qld-badge-ok";
@@ -54,7 +58,7 @@
           e.stopPropagation();
           try {
             await navigator.clipboard.writeText(k.tracking);
-            Q.toast("Đã copy tracking " + k.tracking + " — dán vào ô Tracking number", "ok", 5000);
+            Q.toast("Đã copy tracking " + k.tracking + (k.carrier ? " (" + k.carrier + ")" : "") + " — dán vào ô Tracking number rồi bấm lưu trên eBay", "ok", 6000);
             Q.api("/api/ext/tracking-added", { pageAccount: Q.pageAccount(), ebayOrderId: id });
           } catch (_) {
             Q.toast("Không copy được, hãy copy tay: " + k.tracking, "warn", 8000);
@@ -81,6 +85,43 @@
     return out.replace(/\s+/g, " ");
   }
 
+  /**
+   * Tracking đang hiện trên đơn eBay (ô .tracking-info): các số tracking + còn nút "Add tracking" không.
+   * Không thấy ô tracking thì trả null (không kết luận gì).
+   */
+  function ebayTracking(id) {
+    const boxes = rowsOfOrder(id).flatMap((tr) => [...tr.querySelectorAll(".tracking-info")]);
+    if (!boxes.length) return null;
+    let txt = "";
+    let addButton = false;
+    for (const box of boxes) {
+      for (const b of box.querySelectorAll("button")) if (!b.classList.contains("qld-track") && /Add tracking/i.test(b.textContent || "")) addButton = true;
+      const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = w.nextNode())) {
+        const p = n.parentElement;
+        if (!p || p.closest(".qld-track, .qld-badge")) continue;
+        txt += " " + n.textContent;
+      }
+    }
+    // Bỏ các số là Item ID của sản phẩm trong đơn (link /itm/…), mã đơn, ZIP…
+    const itemIds = new Set();
+    for (const tr of rowsOfOrder(id))
+      for (const l of tr.querySelectorAll('a[href*="/itm/"]')) {
+        const m = (l.getAttribute("href") || "").match(/\/itm\/(?:[^/?]*\/)?(\d{9,15})/);
+        if (m) itemIds.add(m[1]);
+      }
+    const plainId = id.replace(/\D/g, "");
+    const numbers = [
+      ...new Set(
+        (txt.toUpperCase().match(/\b[A-Z0-9]{10,35}\b/g) || []).filter(
+          (t) => (t.match(/\d/g) || []).length >= 6 && !itemIds.has(t) && t !== plainId,
+        ),
+      ),
+    ].slice(0, 10);
+    return { numbers, addButton };
+  }
+
   /** Đọc trạng thái huỷ trên eBay: khách yêu cầu huỷ / đơn đã huỷ. Ưu tiên ô trạng thái đơn (.order-status). */
   function cancelState(id) {
     const status = rowsOfOrder(id)
@@ -98,15 +139,18 @@
     const rows = orderRows();
     const ids = rows.map(idOf);
     const cancels = {};
+    const tracking = {};
     for (const id of ids) {
       const c = cancelState(id);
       if (c) cancels[id] = c;
+      const t = ebayTracking(id);
+      if (t) tracking[id] = t;
     }
-    const key = ids.join(",") + "|" + JSON.stringify(cancels);
+    const key = ids.join(",") + "|" + JSON.stringify(cancels) + "|" + JSON.stringify(tracking);
     if (key !== lastKey) {
       lastKey = key;
       if (!ids.length) return;
-      const r = await Q.api("/api/ext/known", { pageAccount: Q.pageAccount(), orderIds: ids, cancels });
+      const r = await Q.api("/api/ext/known", { pageAccount: Q.pageAccount(), orderIds: ids, cancels, tracking });
       if (r && r.status === 409) return Q.banner(r.data.error);
       if (!r || !r.ok) {
         lastKey = "";

@@ -13,7 +13,41 @@ const bodySchema = z.object({
   orderIds: z.array(z.string().max(40)).max(500),
   // Trạng thái huỷ tiện ích đọc được trên trang All orders
   cancels: z.record(z.string().max(40), z.enum(["REQUESTED", "CANCELED"])).optional(),
+  // Tracking tiện ích đọc được trên từng đơn eBay: các số đang hiện + còn nút "Add tracking" hay không
+  tracking: z.record(z.string().max(40), z.object({ numbers: z.array(z.string().max(60)).max(10), addButton: z.boolean() })).optional(),
 });
+
+const norm = (t: string) => t.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/**
+ * "Đã add lên eBay" chỉ khi số tracking của web đã nằm trên đơn eBay.
+ * Đơn đang "Đã add" mà eBay chưa có tracking (còn nút Add tracking) → về "Có tracking".
+ */
+async function applyTracking(accountId: string, tracking: Record<string, { numbers: string[]; addButton: boolean }>) {
+  const ids = Object.keys(tracking);
+  if (!ids.length) return;
+  const rows = await db.query.orders.findMany({
+    where: and(eq(schema.orders.accountId, accountId), inArray(schema.orders.ebayOrderId, ids)),
+    columns: { id: true, ebayOrderId: true, status: true, ebayTracking: true },
+    with: { fulfillments: { columns: { trackingNumber: true, active: true } } },
+  });
+  for (const o of rows) {
+    const t = tracking[o.ebayOrderId];
+    const ebayNums = t.numbers.map(norm).filter((x) => x.length >= 8);
+    const webNums = o.fulfillments.filter((f) => f.active && f.trackingNumber).map((f) => norm(f.trackingNumber!));
+    const ebayText = ebayNums.length ? ebayNums.join(", ") : null;
+    const patch: { status?: "ADDED" | "TRACKED"; ebayTracking?: string | null } = {};
+    if (ebayText !== (o.ebayTracking ?? null)) patch.ebayTracking = ebayText;
+    const match = ebayNums.some((n) => webNums.includes(n));
+    if (match && o.status === "TRACKED") patch.status = "ADDED";
+    if (!ebayNums.length && t.addButton && o.status === "ADDED" && webNums.length) patch.status = "TRACKED";
+    if (Object.keys(patch).length) {
+      await db.update(schema.orders).set(patch).where(eq(schema.orders.id, o.id));
+      if (patch.status)
+        await db.insert(schema.activityLogs).values({ action: patch.status === "ADDED" ? "ebay_tracking_seen" : "ebay_tracking_missing", target: o.id, detail: { ebay: ebayText } });
+    }
+  }
+}
 
 /**
  * Trang All orders: tiện ích gửi danh sách mã đơn đang hiển thị,
@@ -24,11 +58,12 @@ export async function POST(req: Request) {
   if (!account) return json({ error: "Khoá không đúng hoặc acc đã bị khoá." }, 401);
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return json({ error: "Dữ liệu không hợp lệ." }, 400);
-  const { pageAccount, orderIds, cancels } = parsed.data;
+  const { pageAccount, orderIds, cancels, tracking } = parsed.data;
   const wrongAcc = await checkPageAccount(account, pageAccount);
   if (wrongAcc) return json({ error: wrongAcc, mismatch: true }, 409);
 
   for (const [id, state] of Object.entries(cancels ?? {})) await applyEbayCancel(account.id, id, state);
+  if (tracking) await applyTracking(account.id, tracking);
 
   const rows =
     orderIds.length === 0
@@ -38,6 +73,7 @@ export async function POST(req: Request) {
             ebayOrderId: schema.orders.ebayOrderId,
             status: schema.orders.status,
             holdReason: schema.orders.holdReason,
+            ebayTracking: schema.orders.ebayTracking,
             tracking: schema.fulfillments.trackingNumber,
             carrier: schema.fulfillments.carrier,
           })
@@ -48,10 +84,12 @@ export async function POST(req: Request) {
           )
           .where(and(eq(schema.orders.accountId, account.id), inArray(schema.orders.ebayOrderId, orderIds)));
   await touchAccount(account.id);
-  const known: Record<string, { status: string; tracking?: string; carrier?: string; hold?: string }> = {};
+  const known: Record<string, { status: string; tracking?: string; carrier?: string; hold?: string; mismatch?: string }> = {};
   for (const o of rows) {
     const k = (known[o.ebayOrderId] ??= { status: o.status, hold: o.holdReason ?? undefined });
     if (o.tracking) Object.assign(k, { tracking: o.tracking, carrier: o.carrier ?? undefined });
+    // eBay đang có số tracking khác số của web
+    if (o.tracking && o.ebayTracking && !o.ebayTracking.split(", ").includes(norm(o.tracking))) k.mismatch = o.ebayTracking;
   }
   return json({ known });
 }

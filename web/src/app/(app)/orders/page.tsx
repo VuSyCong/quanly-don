@@ -503,6 +503,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       <>
                         <CopyBtn text={f.trackingNumber} />
                         <div className="muted small">{f.carrier ?? ""}</div>
+                        {o.ebayTracking && !o.ebayTracking.split(", ").includes(f.trackingNumber.toUpperCase().replace(/[^A-Z0-9]/g, "")) && (
+                          <div className="badge warn" title="Tiện ích đọc thấy số tracking này trên đơn eBay, khác số của web">
+                            eBay: {o.ebayTracking}
+                          </div>
+                        )}
                       </>
                     ) : (
                       <span className="muted">—</span>
