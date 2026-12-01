@@ -444,7 +444,7 @@ a.ocid:hover { text-decoration: underline; }
 .badge.solid.warn { background: #b54708; }
 .badge.solid.bad { background: #c0392b; }
 .badge.solid.blue { background: #2457d6; }
-.badge.solid.teal { background: #0f766e; }
+
 .badge.solid:not(.good):not(.warn):not(.bad):not(.blue) { background: #5b6270; }
 @media (max-width: 760px) {
   table.orders.cards { min-width: 0; }
@@ -516,5 +516,5 @@ details.ptype .btn.fav { color: #b07d00; }
 /* Xanh ngọc: "Đã có tracking" */
 .badge.teal { background: #e1f5ee; color: #085041; border-color: #9fe1cb; }
 html.dark .badge.teal { background: #04342c; color: #9fe1cb; border-color: #0f6e56; }
-html.dark .badge.solid.teal { background: #0f766e; color: #fff; }
+.badge.solid.teal, html.dark .badge.solid.teal { background: #0f766e; color: #fff; border-color: transparent; }
 .toast .toastact { color: inherit; font-weight: 700; text-decoration: underline; white-space: nowrap; }
