@@ -5,18 +5,21 @@ import { designCostRows, nonUsdCount, orderCountRows, presetRange, previousRange
 import { DailyChart } from "./DailyChart";
 import { OrdersChart } from "./OrdersChart";
 import { DashFilters } from "./DashFilters";
+import { adsRows, sumAds } from "@/lib/ads";
 
 const usd = (n: number) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "—");
 
-type Agg = { orders: number; cancelled: number; items: number; gross: number; earnings: number; supplier: number; design: number; reship: number; noCost: number };
-const zero = (): Agg => ({ orders: 0, cancelled: 0, items: 0, gross: 0, earnings: 0, supplier: 0, design: 0, reship: 0, noCost: 0 });
-const profit = (a: Agg) => a.earnings - a.supplier - a.design - a.reship;
+type Agg = { orders: number; cancelled: number; items: number; gross: number; earnings: number; supplier: number; design: number; reship: number; noCost: number; ads: number; adSales: number };
+const zero = (): Agg => ({ orders: 0, cancelled: 0, items: 0, gross: 0, earnings: 0, supplier: 0, design: 0, reship: 0, noCost: 0, ads: 0, adSales: 0 });
+// Ads = Priority + Offsite (General đã trừ trong earnings)
+const profit = (a: Agg) => a.earnings - a.supplier - a.design - a.reship - a.ads;
+const roasOf = (a: { ads: number; adSales: number }) => (a.ads > 0 ? (a.adSales / a.ads).toFixed(2) : "—");
 const get = <T,>(m: Map<string, T>, k: string, make: () => T) => m.get(k) ?? m.set(k, make()).get(k)!;
 
 /** Gom số liệu tiền theo tổng / acc / ngày cho một khoảng ngày. */
 async function moneyAgg(f: Filter) {
-  const [rows, dcost, nonUsd, rcost] = await Promise.all([revenueRows(f), designCostRows(f), nonUsdCount(f), reshipCostRows(f)]);
+  const [rows, dcost, nonUsd, rcost, ads] = await Promise.all([revenueRows(f), designCostRows(f), nonUsdCount(f), reshipCostRows(f), adsRows(f)]);
   const total = zero();
   const byAcc = new Map<string, Agg>();
   const byDay = new Map<string, Agg>();
@@ -40,7 +43,13 @@ async function moneyAgg(f: Filter) {
     designN += d.n;
     for (const a of [total, get(byAcc, d.accountId ?? "—", zero), get(byDay, d.day, zero)]) a.design += d.amount;
   }
-  return { total, byAcc, byDay, reshipN, designN, nonUsd };
+  for (const x of ads)
+    for (const a of [total, get(byAcc, x.accountId, zero), get(byDay, x.day, zero)]) {
+      a.ads += x.priorityFee + x.offsiteFee;
+      a.adSales += x.adSales;
+    }
+  const adsSum = sumAds(ads);
+  return { total, byAcc, byDay, reshipN, designN, nonUsd, adsSum };
 }
 
 /** Số đơn (mọi loại tiền) theo tổng / acc / ngày. */
@@ -117,8 +126,17 @@ export default async function DashboardPage({
   );
   const rangeText = `Từ ${r.from.split("-").reverse().join("/")} đến ${r.to.split("-").reverse().join("/")} theo ngày bán (giờ Việt Nam)`;
 
-  // Seller: chỉ xem số đơn, không xem tiền tổng hợp
-  if (!admin)
+  // Seller: chỉ xem số đơn, không xem tiền tổng hợp (riêng ads của acc mình thì được xem)
+  if (!admin) {
+    const [adCur, adPrev] = await Promise.all([adsRows(f), adsRows(fPrev)]);
+    const ac = sumAds(adCur);
+    const ap = sumAds(adPrev);
+    const adByAcc = new Map<string, { ads: number; adSales: number }>();
+    for (const x of adCur) {
+      const a = get(adByAcc, x.accountId, () => ({ ads: 0, adSales: 0 }));
+      a.ads += x.priorityFee + x.offsiteFee;
+      a.adSales += x.adSales;
+    }
     return (
       <>
         <header>
@@ -135,6 +153,18 @@ export default async function DashboardPage({
             </div>
             <Delta cur={cnt.total.orders} prev={cntPrev.total.orders} label={prev.label} />
           </div>
+          <div className={`kpi${ac.fee || ap.fee ? "" : " empty"}`}>
+            <div className="lbl">Phí quảng cáo</div>
+            <div className="val">{ac.fee ? usd(ac.fee) : "—"}</div>
+            <div className="sub">{ac.fee ? `Priority ${usd(ac.priority)} · Offsite ${usd(ac.offsite)}` : "Chưa có số ads"}</div>
+            <Delta cur={ac.fee} prev={ap.fee} label={prev.label} costUp />
+          </div>
+          <div className={`kpi${ac.roas !== null ? "" : " empty"}`}>
+            <div className="lbl">ROAS</div>
+            <div className="val">{ac.roas !== null ? ac.roas.toFixed(2) : "—"}</div>
+            <div className="sub">Doanh số từ ads {usd(ac.sales)}</div>
+            <Delta cur={ac.roas ?? 0} prev={ap.roas ?? 0} label={prev.label} />
+          </div>
         </div>
         {ordersChart}
         <section className="card">
@@ -147,6 +177,8 @@ export default async function DashboardPage({
                   <th className="num">Đơn</th>
                   <th className="num">Huỷ</th>
                   <th className="num">Sản phẩm</th>
+                  <th className="num">Phí ads</th>
+                  <th className="num">ROAS</th>
                 </tr>
               </thead>
               <tbody>
@@ -158,6 +190,8 @@ export default async function DashboardPage({
                       <td className="num">{a.orders}</td>
                       <td className="num">{a.cancelled || "—"}</td>
                       <td className="num">{a.items}</td>
+                      <td className="num">{adByAcc.get(k)?.ads ? usd(adByAcc.get(k)!.ads) : "—"}</td>
+                      <td className="num">{adByAcc.get(k) ? roasOf(adByAcc.get(k)!) : "—"}</td>
                     </tr>
                   ))}
               </tbody>
@@ -168,6 +202,7 @@ export default async function DashboardPage({
         </section>
       </>
     );
+  }
 
   const [cur, old] = await Promise.all([moneyAgg(f), moneyAgg(fPrev)]);
   const { total, byAcc, byDay, reshipN, designN, nonUsd } = cur;
@@ -193,7 +228,7 @@ export default async function DashboardPage({
           <td className="num">{a.supplier ? usd(a.supplier) : "—"}</td>
           <td className="num">{a.design ? usd(a.design) : "—"}</td>
           <td className="num">{a.reship ? usd(a.reship) : "—"}</td>
-          <td className="num muted">—</td>
+          <td className="num">{a.ads ? usd(a.ads) : "—"}</td>
           <td className={`num ${profit(a) < 0 ? "neg" : ""}`}>
             <b>{usd(profit(a))}</b>
           </td>
@@ -259,10 +294,15 @@ export default async function DashboardPage({
           <div className="sub">{reshipN} lần đi</div>
           <Delta cur={total.reship} prev={o.reship} label={prev.label} costUp />
         </div>
-        <div className="kpi empty">
+        <div className={`kpi${total.ads || o.ads ? "" : " empty"}`}>
           <div className="lbl">Phí quảng cáo</div>
-          <div className="val">—</div>
-          <div className="sub">Chưa có dữ liệu, thêm sau</div>
+          <div className="val">{total.ads ? usd(total.ads) : "—"}</div>
+          <div className="sub">
+            {cur.adsSum.fee
+              ? `Priority ${usd(cur.adsSum.priority)} · Offsite ${usd(cur.adsSum.offsite)} · ROAS ${roasOf(total)}`
+              : "Chưa có số ads trong khoảng này"}
+          </div>
+          <Delta cur={total.ads} prev={o.ads} label={prev.label} costUp />
         </div>
         <div className="kpi">
           <div className="lbl">Lợi nhuận tạm tính</div>
@@ -308,7 +348,7 @@ export default async function DashboardPage({
         )}
       </section>
       <p className="muted">
-        Doanh thu = Order earnings eBay (đã trừ phí eBay). Giá vốn = sản xuất + ship + thuế supplier báo. Phí design = phí cố định mỗi yêu cầu PinkDesign (đặt ở trang Kết nối
+        Doanh thu = Order earnings eBay (đã trừ phí eBay và phí ads General). Phí ads = Priority + Offsite tiện ích gửi từ trang Advertising. Giá vốn = sản xuất + ship + thuế supplier báo. Phí design = phí cố định mỗi yêu cầu PinkDesign (đặt ở trang Kết nối
         PinkDesign), tính theo ngày gửi yêu cầu. Chi phí đi lại tính theo ngày tạo đơn đi lại. Phí quảng cáo sẽ thêm khi có dữ liệu. Ô tăng trưởng so với {prev.label} (
         {prev.from.split("-").reverse().join("/")} – {prev.to.split("-").reverse().join("/")}).
       </p>

@@ -27,7 +27,7 @@ function Clear({ show, onClick, label }: { show: boolean; onClick: () => void; l
 }
 
 /** Bộ lọc trang Doanh thu / Thống kê đơn: Thời gian · Seller · Acc — đổi là lọc ngay. */
-export function DashFilters({ values, from, to, sellers, accounts }: { values: DashValues; from: string; to: string; sellers?: Opt[]; accounts: Acc[] }) {
+export function DashFilters({ values, from, to, sellers, accounts, basePath = "/dashboard" }: { values: DashValues; from: string; to: string; sellers?: Opt[]; accounts: Acc[]; basePath?: string }) {
   const router = useRouter();
   const range = values.range || "30d";
   const [t, setT] = useState(range);
@@ -43,7 +43,7 @@ export function DashFilters({ values, from, to, sellers, accounts }: { values: D
     if (v.range === "30d") v.range = undefined;
     const p = new URLSearchParams();
     for (const [k, val] of Object.entries(v)) if (val) p.set(k, val);
-    router.push(`/dashboard?${p}`);
+    router.push(`${basePath}?${p}`);
   };
   const accs = accounts.filter((a) => !values.seller || a.sellerId === values.seller);
   const active = range !== "30d" || !!values.seller || !!values.acc;
@@ -135,7 +135,7 @@ export function DashFilters({ values, from, to, sellers, accounts }: { values: D
           </div>
         </label>
         {active && (
-          <a className="btn small ghost oclear" href="/dashboard">
+          <a className="btn small ghost oclear" href={basePath}>
             Xoá lọc
           </a>
         )}

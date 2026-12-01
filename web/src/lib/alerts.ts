@@ -34,6 +34,22 @@ export async function loadAlerts(user: { id: string; role: Role }): Promise<Aler
     if (hold) out.push({ key: "hold", text: "đơn tạm giữ (khách xin huỷ…)", n: hold, href: "/orders?tab=hold", tone: "warn" });
     if (tracked) out.push({ key: "tracked", text: "đơn có tracking, chưa add lên eBay", n: tracked, href: "/orders?tab=tracked", tone: "blue" });
   }
+  // Ads: thiếu ngày hôm qua / vượt ngân sách (seller: acc của mình; admin, admin phụ: mọi acc)
+  if (user.role === "SELLER" || user.role === "ADMIN" || user.role === "SUBADMIN") {
+    const { accountsMissingYesterday, adsYesterday, adsRows, overBudget } = await import("./ads");
+    const miss = await accountsMissingYesterday(allowed);
+    if (miss.length)
+      out.push({
+        key: "ads-missing",
+        text: `acc chưa gửi ads hôm qua${miss.length <= 3 ? ` (${miss.map((m) => m.name).join(", ")})` : ""}`,
+        n: miss.length,
+        href: "/ads",
+        tone: "warn",
+      });
+    const y = adsYesterday();
+    const over = (await adsRows({ from: y, to: y, accountIds: allowed })).filter(overBudget);
+    if (over.length) out.push({ key: "ads-over", text: "acc vượt ngân sách ads hôm qua", n: over.length, href: "/ads", tone: "bad" });
+  }
   if (canEditDesigns(user.role)) {
     const [{ c }] = await db.select({ c: count() }).from(designs).where(eq(designs.status, "CHECKING"));
     if (c) out.push({ key: "checking", text: "design chờ kiểm tra", n: c, href: "/designs?tab=CHECKING", tone: "warn" });

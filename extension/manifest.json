@@ -1,25 +1,67 @@
 {
   "manifest_version": 3,
   "name": "Quản lý đơn eBay",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Lấy đơn từ eBay Seller Hub về web quản lý đơn.",
-  "permissions": ["storage", "clipboardWrite"],
-  "host_permissions": ["https://www.ebay.com/*"],
-  "optional_host_permissions": ["https://*/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Quản lý đơn eBay", "default_popup": "options.html" },
+  "permissions": [
+    "storage",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "https://www.ebay.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Quản lý đơn eBay",
+    "default_popup": "options.html"
+  },
   "options_page": "options.html",
   "content_scripts": [
     {
-      "matches": ["https://www.ebay.com/mesh/ord/details*"],
-      "js": ["common.js", "parse-order.js", "order-details.js"],
-      "css": ["ui.css"],
+      "matches": [
+        "https://www.ebay.com/mesh/ord/details*"
+      ],
+      "js": [
+        "common.js",
+        "parse-order.js",
+        "order-details.js"
+      ],
+      "css": [
+        "ui.css"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://www.ebay.com/sh/ord*"],
-      "js": ["common.js", "orders-list.js"],
-      "css": ["ui.css"],
+      "matches": [
+        "https://www.ebay.com/sh/ord*"
+      ],
+      "js": [
+        "common.js",
+        "orders-list.js",
+        "ads.js"
+      ],
+      "css": [
+        "ui.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.ebay.com/sh/ads/*",
+        "https://www.ebay.com/sh/ovw*"
+      ],
+      "js": [
+        "common.js",
+        "ads.js"
+      ],
+      "css": [
+        "ui.css"
+      ],
       "run_at": "document_idle"
     }
   ]

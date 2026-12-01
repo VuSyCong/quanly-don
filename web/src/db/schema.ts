@@ -11,6 +11,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 const id = () =>
@@ -228,6 +229,28 @@ export const productTypes = pgTable("product_types", {
 });
 
 // Màu/size thật của từng loại phôi (lấy từ Printify)
+// Chi phí quảng cáo Priority + Offsite theo ngày (ngày theo eBay), tiện ích đọc từ Advertising Dashboard.
+// Tiền lưu theo cent. Phí General không lưu (eBay đã trừ trong Order earnings).
+export const adSpend = pgTable(
+  "ad_spend",
+  {
+    id: id(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ebayAccounts.id, { onDelete: "cascade" }),
+    day: text("day").notNull(), // YYYY-MM-DD
+    priorityFee: integer("priority_fee").notNull().default(0),
+    offsiteFee: integer("offsite_fee").notNull().default(0),
+    adSales: integer("ad_sales").notNull().default(0),
+    budget: integer("budget"),
+    // Gửi cả khoảng nhiều ngày thì chia đều: số ngày của khoảng (1 = đúng 1 ngày)
+    spreadDays: integer("spread_days").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("ad_spend_acc_day").on(t.accountId, t.day)],
+);
+
 export const productVariants = pgTable(
   "product_variants",
   {

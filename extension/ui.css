@@ -35,3 +35,9 @@
 .qld-sum-hot{background:#fef3f2;border-color:#fecdca;color:#b42318}
 .qld-sum-note{color:#667085;font-size:12px}
 tr.qld-flash td{background:#fff7d6 !important;transition:background .3s}
+#qld-ads{position:fixed;left:16px;bottom:16px;z-index:99999;display:flex;align-items:center;flex-wrap:wrap;gap:6px;max-width:560px;background:#fff;border:1px solid #d0d5dd;border-radius:12px;padding:8px 10px;box-shadow:0 8px 24px rgba(16,24,40,.15);font:13px system-ui,sans-serif;color:#344054}
+#qld-ads.qld-ads-warn{border-color:#fedf89;background:#fffcf5}
+#qld-ads.qld-ads-ok{border-color:#abefc6;background:#f6fef9;color:#067647}
+#qld-ads .qld-ads-text{font-weight:600;color:#93370d}
+#qld-ads .qld-ads-day{border:1px solid #fec84b;background:#fef0c7;color:#93370d;border-radius:999px;padding:2px 9px;font:600 12px system-ui,sans-serif;cursor:pointer}
+#qld-ads .qld-ads-send{border:0;background:#2457d6;color:#fff;border-radius:8px;padding:6px 12px;font:600 13px system-ui,sans-serif;cursor:pointer;text-decoration:none;margin-left:4px}
