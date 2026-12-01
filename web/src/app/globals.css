@@ -342,7 +342,8 @@ html.dark .toast { background: #e6e9f0; color: #101828; }
 /* Huy hiệu trạng thái có biểu tượng */
 .badge.good::before, .badge.warn::before, .badge.bad::before, .badge.blue::before { display: inline-block; margin-right: 5px; font-weight: 800; font-size: 11px; }
 .badge.good::before { content: "✓"; }
-.badge.warn::before { content: "◷"; }
+.badge.warn::before, .badge.teal::before { content: "◷"; }
+.badge.teal::before { display: inline-block; margin-right: 5px; font-weight: 800; font-size: 11px; }
 .badge.bad::before { content: "!"; }
 .badge.blue::before { content: "●"; font-size: 8px; vertical-align: 1px; }
 .badge { white-space: nowrap; }
@@ -443,6 +444,7 @@ a.ocid:hover { text-decoration: underline; }
 .badge.solid.warn { background: #b54708; }
 .badge.solid.bad { background: #c0392b; }
 .badge.solid.blue { background: #2457d6; }
+.badge.solid.teal { background: #0f766e; }
 .badge.solid:not(.good):not(.warn):not(.bad):not(.blue) { background: #5b6270; }
 @media (max-width: 760px) {
   table.orders.cards { min-width: 0; }
@@ -510,3 +512,9 @@ details.ptype .star { color: #e0a100; }
 details.ptype.off { opacity: .6; }
 details.ptype .ptbody { padding: 4px 14px 14px 32px; border-top: 1px solid var(--line); }
 details.ptype .btn.fav { color: #b07d00; }
+
+/* Xanh ngọc: "Đã có tracking" */
+.badge.teal { background: #e1f5ee; color: #085041; border-color: #9fe1cb; }
+html.dark .badge.teal { background: #04342c; color: #9fe1cb; border-color: #0f6e56; }
+html.dark .badge.solid.teal { background: #0f766e; color: #fff; }
+.toast .toastact { color: inherit; font-weight: 700; text-decoration: underline; white-space: nowrap; }

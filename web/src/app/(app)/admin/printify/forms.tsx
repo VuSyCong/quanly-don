@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
+import { toast } from "@/components/Toast";
 import { saveSyncTimes, saveToken, syncNow } from "./actions";
 
 function Msg({ s }: { s?: { error?: string; ok?: string } }) {
@@ -43,13 +44,16 @@ export function SyncTimesForm({ times }: { times: string[] }) {
 
 export function SyncNowButton() {
   const [s, action, pending] = useActionState(syncNow, undefined);
+  // Kết quả hiện ở góc màn hình (không chen vào cạnh nút); có lỗi thì giữ lại kèm nút xem đơn lỗi
+  useEffect(() => {
+    if (s?.ok) toast(s.ok, "good");
+    else if (s?.error) toast(s.error, "bad", s.failed ? { sticky: true, action: { label: "Xem đơn lỗi", href: "/orders?tab=failed" } } : undefined);
+  }, [s]);
   return (
-    <form action={action} className="row">
+    <form action={action}>
       <button className="btn small secondary" disabled={pending}>
         {pending ? "Đang làm mới…" : "Làm mới"}
       </button>
-      {s?.error && <span className="badge bad">{s.error}</span>}
-      {s?.ok && <span className="badge good">{s.ok}</span>}
     </form>
   );
 }

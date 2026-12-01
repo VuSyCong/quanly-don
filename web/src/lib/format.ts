@@ -31,7 +31,7 @@ export const STATUS_LABEL: Record<string, { text: string; tone: string }> = {
   READY: { text: "Đủ điều kiện", tone: "good" },
   DRAFTED: { text: "Đã tạo nháp", tone: "blue" },
   PRODUCING: { text: "Đang sản xuất", tone: "blue" },
-  TRACKED: { text: "Đã có tracking", tone: "warn" },
+  TRACKED: { text: "Đã có tracking", tone: "teal" },
   ADDED: { text: "Đã add lên eBay", tone: "good" },
   DONE: { text: "Hoàn tất", tone: "good" },
   ON_HOLD: { text: "Tạm giữ", tone: "warn" },

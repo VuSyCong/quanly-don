@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivity, requireUser } from "@/lib/auth";
-import { encrypt, getMangoSettings, getPrintifySettings, savePrintifySettings } from "@/lib/settings";
+import { encrypt, getA2kSettings, getMangoSettings, getMerchizeSettings, getPrintifySettings, savePrintifySettings } from "@/lib/settings";
 import { shops } from "@/lib/printify";
 import { syncAll } from "@/lib/fulfill";
 import { syncPink } from "@/lib/designreq";
@@ -48,23 +48,26 @@ export async function saveSyncTimes(_p: State, formData: FormData): Promise<Stat
 }
 
 /** Đồng bộ ngay (admin và fulfill đều bấm được). */
-export async function syncNow(_p: State): Promise<State> {
+export type SyncState = { ok?: string; error?: string; failed?: boolean } | undefined;
+
+/** Nút "Làm mới": hỏi lại supplier các đơn đã đi chưa xong + PinkDesign các yêu cầu đang làm. */
+export async function syncNow(_p: SyncState): Promise<SyncState> {
   const user = await requireUser(DESIGN_EDITORS);
-  const s = await getPrintifySettings();
+  const [s, m, mz, a2k] = await Promise.all([getPrintifySettings(), getMangoSettings(), getMerchizeSettings(), getA2kSettings()]);
   const parts: string[] = [];
   let failed = false;
-  const m = await getMangoSettings();
-  if ((s.token && s.shopId) || m.token) {
-    const r = await syncAll(`Đi đơn bấm tay (${user.name})`);
-    parts.push(r.result);
+  if ((s.token && s.shopId) || m.token || mz.apiKey || a2k.token) {
+    const r = await syncAll(`Làm mới bấm tay (${user.name})`);
+    parts.push(`${r.ok} đơn supplier${r.fail ? ` (lỗi ${r.fail})` : ""}`);
     failed ||= r.fail > 0;
   }
   const p = await syncPink(`PinkDesign bấm tay (${user.name})`);
   if (p.result !== "Chưa kết nối PinkDesign") {
-    parts.push(p.result);
+    parts.push(`${p.ok} yêu cầu PinkDesign${p.fail ? ` (lỗi ${p.fail})` : ""}`);
     failed ||= p.fail > 0;
   }
   revalidatePath("/orders");
-  if (!parts.length) return { error: "Chưa kết nối Printify, Mango hay PinkDesign." };
-  return failed ? { error: parts.join(" · ") } : { ok: parts.join(" · ") };
+  if (!parts.length) return { error: "Chưa kết nối supplier hay PinkDesign nào." };
+  const text = `${failed ? "Làm mới xong, có lỗi" : "Đã làm mới"}: ${parts.join(" · ")}`;
+  return failed ? { error: text, failed: true } : { ok: text };
 }

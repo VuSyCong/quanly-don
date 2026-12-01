@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 
-type T = { id: number; text: string; tone: "good" | "bad" | "info" };
+type Opts = { sticky?: boolean; action?: { label: string; href: string } };
+type T = { id: number; text: string; tone: "good" | "bad" | "info" } & Opts;
 
-/** Hiện thông báo góc màn hình từ bất kỳ đâu: toast("Đã lưu"). */
-export function toast(text: string, tone: T["tone"] = "good") {
-  window.dispatchEvent(new CustomEvent("qld-toast", { detail: { text, tone } }));
+/** Hiện thông báo góc màn hình từ bất kỳ đâu: toast("Đã lưu"). sticky = không tự tắt; action = nút dẫn tới trang. */
+export function toast(text: string, tone: T["tone"] = "good", opts?: Opts) {
+  window.dispatchEvent(new CustomEvent("qld-toast", { detail: { text, tone, ...opts } }));
 }
 
 /** Hiện thông báo khi kết quả của form (useActionState) thay đổi: { ok } hoặc { error }. */
@@ -22,10 +23,10 @@ export function Toaster() {
   useEffect(() => {
     let n = 0;
     const on = (e: Event) => {
-      const d = (e as CustomEvent<{ text: string; tone: T["tone"] }>).detail;
+      const d = (e as CustomEvent<Omit<T, "id">>).detail;
       const id = ++n;
       setItems((xs) => [...xs.slice(-3), { id, ...d }]);
-      setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), d.tone === "bad" ? 9000 : 4500);
+      if (!d.sticky) setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), d.tone === "bad" ? 9000 : 4500);
     };
     window.addEventListener("qld-toast", on);
     return () => window.removeEventListener("qld-toast", on);
@@ -42,6 +43,11 @@ export function Toaster() {
             )}
           </span>
           <span>{t.text}</span>
+          {t.action && (
+            <a className="toastact" href={t.action.href}>
+              {t.action.label}
+            </a>
+          )}
           <button type="button" aria-label="Đóng" onClick={() => setItems((xs) => xs.filter((x) => x.id !== t.id))}>
             ×
           </button>
