@@ -28,7 +28,7 @@ function Clear({ show, onClick, label }: { show: boolean; onClick: () => void; l
 }
 
 /** Bộ lọc trang Doanh thu / Thống kê đơn: Thời gian · Seller · Acc — đổi là lọc ngay. */
-export function DashFilters({ values, from, to, sellers, accounts, basePath = "/dashboard", defaultRange = "30d" }: { values: DashValues; from: string; to: string; sellers?: Opt[]; accounts: Acc[]; basePath?: string; defaultRange?: string }) {
+export function DashFilters({ values, from, to, sellers, accounts, basePath = "/dashboard", defaultRange = "31d" }: { values: DashValues; from: string; to: string; sellers?: Opt[]; accounts: Acc[]; basePath?: string; defaultRange?: string }) {
   const router = useRouter();
   const range = values.range || defaultRange;
   const [t, setT] = useState(range);
@@ -63,7 +63,7 @@ export function DashFilters({ values, from, to, sellers, accounts, basePath = "/
                 if (v !== "custom") go({ range: v });
               }}
             >
-              {TIME_OPTS.filter(([k]) => k !== "31d" || basePath === "/ads").map(([k, label]) => (
+              {TIME_OPTS.map(([k, label]) => (
                 <option key={k} value={k}>
                   {label}
                 </option>

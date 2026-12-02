@@ -151,9 +151,11 @@ export function presetRange(p: string | undefined, from?: string, to?: string) {
     }
     case "custom":
       if (ok(from) && ok(to)) return from! <= to! ? { preset: p, from: from!, to: to! } : { preset: p, from: to!, to: from! };
-      return { preset: "30d", from: todayVN(-29), to: t };
+      return { preset: "31d", from: todayVN(-30), to: t };
+    case "30d":
+      return { preset: p, from: todayVN(-29), to: t };
     default:
-      return { preset: "30d", from: todayVN(-29), to: t };
+      return { preset: "31d", from: todayVN(-30), to: t };
   }
 }
 

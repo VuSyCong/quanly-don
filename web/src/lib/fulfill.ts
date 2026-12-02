@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm"
 import { db, schema } from "./db";
 import type { OrderStatus } from "@/db/schema";
 import { countryCode } from "./country";
+import { fitToPrintSize } from "./printcanvas";
 import { publicFileUrl } from "./pubfile";
 import { createOrder, getOrder, PrintifyError, type POrder } from "./printify";
 import { DEFAULT_PLACEMENT, resolveVariant, type Placement } from "./products";
@@ -166,7 +167,11 @@ export async function buildMangoOrder(order: FullOrder) {
         problems.push(`${name}: không tải được file design từ link (${(e as Error).message}).`);
         continue;
       }
-      print_files.push({ key, url: publicFileUrl(f.storagePath) });
+      try {
+        print_files.push({ key, url: publicFileUrl(await fitToPrintSize(f, it.productType)) });
+      } catch (e) {
+        problems.push(`${name}: không canh được design vào khổ in (${(e as Error).message}).`);
+      }
     }
     if (!print_files.length) {
       problems.push(`${name}: design không có file ở vị trí in được.`);

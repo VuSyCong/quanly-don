@@ -170,13 +170,6 @@
     const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
     if (days > 1 && !window.confirm("Bạn đang chọn " + days + " ngày. Web sẽ CHIA ĐỀU số cho từng ngày nên biểu đồ không đúng thực tế.\nNên chọn từng ngày một (Custom → cùng 1 ngày) rồi gửi.\n\nVẫn gửi cả khoảng?")) return;
     if (c.missingCols.length) Q.toast("Thiếu cột " + c.missingCols.join(", ") + " — bật thêm trong Customize metrics để web có đủ số.", "warn", 8000);
-    const msg =
-      "Gửi ads " + (from === to ? "ngày " + dm(from) : "từ " + dm(from) + " đến " + dm(to) + " (" + days + " ngày, chia đều)") + ":\n" +
-      "Priority $" + r2(c.priorityFee).toFixed(2) + " · Offsite $" + r2(c.offsiteFee).toFixed(2) + "\n" +
-      "Doanh số từ ads $" + r2(c.adSales).toFixed(2) + (fee > 0 ? " · ROAS " + (c.adSales / fee).toFixed(2) : "") +
-      (c.hasBudget ? "\nNgân sách / ngày $" + r2(c.budget).toFixed(2) : "") +
-      (c.noSales ? "\n(Không thấy cột Total sales nên không tính được ROAS)" : "");
-    if (c.campaigns && !window.confirm(msg)) return;
     const res = await Q.api("/api/ext/ads", {
       pageAccount: Q.pageAccount(),
       from,
@@ -190,7 +183,13 @@
     });
     if (res && res.status === 409) return Q.banner(res.data.error);
     if (!res || !res.ok) return Q.toast((res && res.data && res.data.error) || "Không gửi được ads về web.", "warn", 8000);
-    Q.toast("Đã gửi ads " + (from === to ? "ngày " + dm(from) : dm(from) + " → " + dm(to)) + " về web.", "ok", 5000);
+    Q.toast(
+      "Đã gửi ads " + (from === to ? "ngày " + dm(from) : dm(from) + " → " + dm(to)) + " · " + c.rows.length + " chiến dịch\n" +
+        "Priority $" + r2(c.priorityFee).toFixed(2) + " · Offsite $" + r2(c.offsiteFee).toFixed(2) +
+        (fee > 0 && !c.noSales ? " · ROAS " + (c.adSales / fee).toFixed(2) : ""),
+      "ok",
+      7000,
+    );
     missing = res.data.missing || [];
     render();
   }

@@ -4,6 +4,7 @@ import { db, schema } from "./db";
 import type { OrderStatus } from "@/db/schema";
 import { ensureLocal } from "./filecache";
 import { publicFileUrl } from "./pubfile";
+import { fitToPrintSize } from "./printcanvas";
 import { countryCode } from "./country";
 import { resolveVariant } from "./products";
 import { logActivity } from "./auth";
@@ -33,7 +34,11 @@ async function printFiles(it: FullOrder["items"][number], problems: string[], na
       problems.push(`${name}: không tải được file design từ link (${(e as Error).message}).`);
       continue;
     }
-    out[f.position] = publicFileUrl(f.storagePath);
+    try {
+      out[f.position] = publicFileUrl(await fitToPrintSize(f, it.productType));
+    } catch (e) {
+      problems.push(`${name}: không canh được design vào khổ in (${(e as Error).message}).`);
+    }
   }
   return out;
 }

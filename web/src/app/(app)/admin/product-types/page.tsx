@@ -10,6 +10,7 @@ import { AddMangoType } from "./AddMangoType";
 import { AddMerchizeType } from "./AddMerchizeType";
 import { AddA2kType } from "./AddA2kType";
 import { DeleteTypeButton, ExpandGroup } from "./forms";
+import { printSizeOf } from "@/lib/printcanvas";
 
 export default async function ProductTypesPage() {
   const me = await requireUser(["ADMIN", "SUBADMIN"]);
@@ -125,17 +126,27 @@ export default async function ProductTypesPage() {
                               <input name="shippingMethod" defaultValue={t.shippingMethod ?? ""} placeholder="mặc định A2K" style={{ width: 140 }} />
                             </label>
                           )}
-                          {t.supplier === "PRINTIFY" && (
+                          {t.supplier !== "PRINTIFY" && (
+                            <label title="Web tự canh design vào khổ này (mặt trước / sau) trước khi gửi nhà in">
+                              Khổ in (px)
+                              <span className="row" style={{ gap: 4, alignItems: "center", flexWrap: "nowrap" }}>
+                                <input name="printW" type="number" min={100} max={20000} defaultValue={printSizeOf(t)?.w ?? ""} placeholder="rộng" style={{ width: 84 }} />
+                                ×
+                                <input name="printH" type="number" min={100} max={20000} defaultValue={printSizeOf(t)?.h ?? ""} placeholder="cao" style={{ width: 84 }} />
+                              </span>
+                            </label>
+                          )}
+                          {(
                             <>
                               <label>
                                 Đặt design
                                 <select name="mode" defaultValue={p.mode}>
-                                  <option value="top">Sát mép trên vùng in</option>
-                                  <option value="center">Giữa vùng in</option>
+                                  <option value="top">Sát mép trên</option>
+                                  <option value="center">Ở giữa</option>
                                 </select>
                               </label>
                               <label>
-                                Cỡ (% vùng in)
+                                Cỡ (% {t.supplier === "PRINTIFY" ? "vùng in" : "khổ in"})
                                 <input name="scale" type="number" defaultValue={p.scale} min={10} max={150} style={{ width: 90 }} />
                               </label>
                               <label>

@@ -528,3 +528,12 @@ html.dark .badge.teal { background: #04342c; color: #9fe1cb; border-color: #0f6e
 .camptable td { white-space: nowrap; }
 .camptable tr.muted td { color: var(--muted); }
 .sortbtn { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+
+/* Trang Quảng cáo: ô bấm xem chi tiết, popup, nút dạng link */
+.kpi.kpibtn { text-align: left; font: inherit; color: inherit; cursor: pointer; width: 100%; }
+.kpi.kpibtn:hover:not(:disabled) { border-color: var(--warn); }
+.kpi.kpibtn:disabled { cursor: default; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent, #2457d6); cursor: pointer; }
+.linkbtn:hover { text-decoration: underline; }
+.popscrim { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 200; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px; }
+.popbox { width: min(640px, 100%); max-height: 80vh; overflow: auto; }

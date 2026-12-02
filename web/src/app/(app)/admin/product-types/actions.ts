@@ -136,11 +136,25 @@ export async function savePlacement(formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();
   const facility = formData.get("facility");
   const shippingMethod = formData.get("shippingMethod");
+  // Khổ in riêng của phôi (nhà in không có vùng in qua API)
+  let config: Record<string, string> | undefined;
+  if (formData.get("printW") !== null) {
+    const cur = await db.query.productTypes.findFirst({ where: eq(productTypes.id, id), columns: { config: true } });
+    const w = Math.round(Number(formData.get("printW")));
+    const h = Math.round(Number(formData.get("printH")));
+    config = { ...(cur?.config ?? {}) };
+    if (w >= 100 && h >= 100 && w <= 20000 && h <= 20000) Object.assign(config, { printW: String(w), printH: String(h) });
+    else {
+      delete config.printW;
+      delete config.printH;
+    }
+  }
   await db
     .update(productTypes)
     .set({
       ...(formData.get("mode") !== null ? { placement: { mode, scale, offsetY } } : {}),
       ...(name ? { name } : {}),
+      ...(config ? { config } : {}),
       ...(facility !== null ? { facility: String(facility).trim() || null } : {}),
       ...(shippingMethod !== null ? { shippingMethod: String(shippingMethod).trim() || null } : {}),
     })

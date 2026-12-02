@@ -4,7 +4,7 @@
 .qld-state{font-size:13px;color:#475467}
 .qld-state.qld-ok{color:#067647}.qld-state.qld-warn{color:#b54708}
 #qld-toasts{position:fixed;right:20px;bottom:86px;z-index:100000;display:flex;flex-direction:column;gap:8px;max-width:380px}
-.qld-toast{padding:10px 14px;border-radius:8px;color:#fff;font:14px/1.35 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+.qld-toast{white-space:pre-line;padding:10px 14px;border-radius:8px;color:#fff;font:14px/1.35 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.2)}
 .qld-toast.qld-ok{background:#067647}.qld-toast.qld-error{background:#b42318}.qld-toast.qld-warn{background:#b54708}.qld-toast.qld-info{background:#344054}
 #qld-banner{position:fixed;top:0;left:0;right:0;z-index:100000;background:#b42318;color:#fff;text-align:center;padding:10px;font:600 14px system-ui,sans-serif}
 .qld-badge{display:inline-block;margin-top:6px;padding:2px 8px;border-radius:999px;font:600 12px/1.6 system-ui,sans-serif;white-space:nowrap}

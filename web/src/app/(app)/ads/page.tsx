@@ -5,11 +5,11 @@ import { presetRange, previousRange, type Filter } from "@/lib/revenue";
 import { adsRows, adsStart, adsYesterday, campaignRows, daysBetween, missingDays, sumAds } from "@/lib/ads";
 import { DashFilters } from "../dashboard/DashFilters";
 import { AdsLineChart, type AdsDay } from "./AdsLineChart";
+import { AccTable, MissingTile } from "./AccParts";
 import { CampaignTable, type Camp } from "./CampaignTable";
 
 const usd = (n: number) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dmy = (d: string) => d.split("-").reverse().join("/");
-const dm = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}`;
 
 /** Dòng so sánh kỳ trước; kỳ trước chưa có số thì không hiện. */
 function Delta({ cur, prev, label, costUp = false }: { cur: number; prev: number; label: string; costUp?: boolean }) {
@@ -77,7 +77,6 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
   const activeShown = shown.filter((a) => a.active);
   const missingNow = new Map(await Promise.all(activeShown.map(async (a) => [a.id, await missingDays(a.id)] as const)));
   const missingAccs = activeShown.filter((a) => missingNow.get(a.id)!.length);
-  const span = (m: string[]) => (m.length === 1 ? dm(m[0]) : m.length === 2 ? `${dm(m[0])}, ${dm(m[1])}` : `${dm(m[0])} → ${dm(m[m.length - 1])}`);
 
   // Trục ngày của biểu đồ: từ ngày đầu tiên có ads (hoặc ngày bắt đầu theo dõi) đến hôm qua (theo eBay)
   const start = await adsStart();
@@ -109,7 +108,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
     const sales = rows.reduce((p, x) => p + x.sales, 0);
     const clicks = rows.reduce((p, x) => p + x.clicks, 0);
     const limited = rows.some((x) => x.limited && x.day === latestDay.get(a.id));
-    return { a, fee, sales, clicks, limited, missing: missingNow.get(a.id) ?? [] };
+    return { id: a.id, name: a.name, fee, sales, clicks, limited };
   });
 
   // Campaign overview: cộng dồn theo chiến dịch; budget / listings / hết budget lấy theo ngày mới nhất
@@ -171,15 +170,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
           <div className="sub">{sold} sản phẩm bán nhờ ads</div>
           <Delta cur={sold ? c.fee / sold : 0} prev={soldOld ? o.fee / soldOld : 0} label={prev.label} costUp />
         </div>
-        <div className={`kpi${missingAccs.length ? "" : " empty"}`}>
-          <div className="lbl">Acc thiếu ads</div>
-          <div className="val" style={missingAccs.length ? { color: "var(--warn)" } : undefined}>
-            {missingAccs.length}
-          </div>
-          <div className="sub">
-            {missingAccs.length ? missingAccs.map((a) => `${a.name}: ${span(missingNow.get(a.id)!)}`).join(" · ") : "Đã gửi đủ tới hôm qua"}
-          </div>
-        </div>
+        <MissingTile items={missingAccs.map((a) => ({ name: a.name, days: missingNow.get(a.id)! }))} />
       </div>
 
       <div className="grid2 adsgrid">
@@ -188,40 +179,13 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
       </div>
 
       <section className="card">
-        <h2 style={{ marginTop: 0 }}>Theo acc</h2>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Acc eBay</th>
-              <th className="num">Phí ads</th>
-              <th className="num">Clicks</th>
-              <th className="num">CPC</th>
-              <th className="num">ROAS</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {accRows.map(({ a, fee, sales, clicks, limited, missing }) => (
-              <tr key={a.id}>
-                <td>{a.name}</td>
-                <td className="num">
-                  <b>{fee ? usd(fee) : "—"}</b>
-                </td>
-                <td className="num">{clicks || "—"}</td>
-                <td className="num">{clicks ? usd(fee / clicks) : "—"}</td>
-                <td className="num">{fee > 0 ? (sales / fee).toFixed(2) : "—"}</td>
-                <td>
-                  {limited && <span className="badge bad">hết budget</span>} {missing.length > 0 && <span className="badge warn">thiếu {span(missing)}</span>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <h2 style={{ marginTop: 0 }}>Campaign overview</h2>
+        <CampaignTable rows={campList} />
       </section>
 
       <section className="card">
-        <h2 style={{ marginTop: 0 }}>Campaign overview</h2>
-        <CampaignTable rows={campList} />
+        <h2 style={{ marginTop: 0 }}>Theo acc</h2>
+        <AccTable rows={accRows} />
       </section>
       <p className="muted">
         ROAS = Total sales ÷ Ad fees. Xem nhiều ngày: cộng dồn Impressions, Clicks, Sold, Sales, Ad fees rồi tính lại CTR, CPC, ROAS, ACOS; Budget và Listings
