@@ -518,3 +518,13 @@ details.ptype .btn.fav { color: #b07d00; }
 html.dark .badge.teal { background: #04342c; color: #9fe1cb; border-color: #0f6e56; }
 .badge.solid.teal, html.dark .badge.solid.teal { background: #0f766e; color: #fff; border-color: transparent; }
 .toast .toastact { color: inherit; font-weight: 700; text-decoration: underline; white-space: nowrap; }
+
+/* Trang Quảng cáo */
+.adsgrid { gap: 16px; }
+.adsgrid .adschart { margin: 0; }
+.badge.blue-soft { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+.tablewrap { overflow-x: auto; }
+.camptable th { white-space: nowrap; }
+.camptable td { white-space: nowrap; }
+.camptable tr.muted td { color: var(--muted); }
+.sortbtn { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }

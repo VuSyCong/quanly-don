@@ -139,6 +139,8 @@ export function presetRange(p: string | undefined, from?: string, to?: string) {
       return { preset: p, from: todayVN(-1), to: todayVN(-1) };
     case "7d":
       return { preset: p, from: todayVN(-6), to: t };
+    case "31d":
+      return { preset: p, from: todayVN(-30), to: t };
     case "month":
       return { preset: p, from: `${y}-${pad(m)}-01`, to: t };
     case "lastmonth": {

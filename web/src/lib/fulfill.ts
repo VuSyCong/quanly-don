@@ -242,7 +242,39 @@ export function mergeKey(o: {
  * Đi đơn nhiều đơn eBay thành MỘT đơn Printify (gộp cùng địa chỉ, cùng acc) — hoặc một đơn lẻ nếu chỉ có 1.
  * Mỗi đơn eBay vẫn có bản ghi riêng trỏ cùng mã đơn Printify; giá vốn được chia theo sản phẩm của từng đơn.
  */
+// Khoá chống đi trùng: đơn đang được gửi (một tiến trình server) thì lần bấm thứ hai bị chặn
+const sending = new Set<string>();
+
 export async function submitGroupToPrintify(orderIds: string[], userId: string): Promise<SubmitResult[]> {
+  const busy = orderIds.filter((id) => sending.has(id));
+  const mine = orderIds.filter((id) => !sending.has(id));
+  mine.forEach((id) => sending.add(id));
+  try {
+    const res = await submitGroupInner(mine, userId);
+    for (const id of busy) res.push({ orderId: id, ebayOrderId: "?", ok: false, message: "Đơn đang được gửi (có người vừa bấm Đi đơn)." });
+    return res;
+  } finally {
+    mine.forEach((id) => sending.delete(id));
+  }
+}
+
+/** Đi nhiều nhóm đơn, song song tối đa `limit` nhóm một lúc. */
+export async function submitGroupsParallel(groups: string[][], userId: string, limit = 4): Promise<SubmitResult[]> {
+  const out: SubmitResult[][] = new Array(groups.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < groups.length) {
+      const i = next++;
+      out[i] = await submitGroupToPrintify(groups[i], userId).catch((e) =>
+        groups[i].map((id) => ({ orderId: id, ebayOrderId: "?", ok: false, message: `Lỗi: ${(e as Error).message}` })),
+      );
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, groups.length) }, worker));
+  return out.flat();
+}
+
+async function submitGroupInner(orderIds: string[], userId: string): Promise<SubmitResult[]> {
   const loaded = [];
   const results: SubmitResult[] = [];
   for (const id of orderIds) {

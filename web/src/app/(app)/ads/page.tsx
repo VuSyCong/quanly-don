@@ -1,35 +1,36 @@
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { isAdminLike, requireUser } from "@/lib/auth";
-import { presetRange, previousRange, revenueRows, type Filter } from "@/lib/revenue";
-import { adsRows, adsStart, adsYesterday, daysBetween, missingDays, overBudget, sumAds } from "@/lib/ads";
-import { timeAgo } from "@/lib/format";
+import { presetRange, previousRange, type Filter } from "@/lib/revenue";
+import { adsRows, adsStart, adsYesterday, campaignRows, daysBetween, missingDays, sumAds } from "@/lib/ads";
 import { DashFilters } from "../dashboard/DashFilters";
-import { AdsChart } from "./AdsChart";
+import { AdsLineChart, type AdsDay } from "./AdsLineChart";
+import { CampaignTable, type Camp } from "./CampaignTable";
 
 const usd = (n: number) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const pct = (a: number, b: number) => (b > 0 ? `${((a / b) * 100).toFixed(1)}%` : "—");
-const roas = (sales: number, fee: number) => (fee > 0 ? (sales / fee).toFixed(2) : "—");
 const dmy = (d: string) => d.split("-").reverse().join("/");
+const dm = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}`;
 
-function Delta({ cur, prev, label, costUp = false, digits = 1 }: { cur: number; prev: number; label: string; costUp?: boolean; digits?: number }) {
-  if (!prev && !cur) return <div className="delta flat">— so với {label}</div>;
-  if (!prev) return <div className={`delta ${costUp ? "down" : "up"}`}>▲ Mới so với {label}</div>;
+/** Dòng so sánh kỳ trước; kỳ trước chưa có số thì không hiện. */
+function Delta({ cur, prev, label, costUp = false }: { cur: number; prev: number; label: string; costUp?: boolean }) {
+  if (!prev) return null;
   const d = ((cur - prev) / Math.abs(prev)) * 100;
   if (Math.abs(d) < 0.05) return <div className="delta flat">= {label}</div>;
   const better = costUp ? d < 0 : d > 0;
   return (
     <div className={`delta ${better ? "up" : "down"}`}>
-      {d > 0 ? "▲" : "▼"} {Math.abs(d).toFixed(digits)}% so với {label}
+      {d > 0 ? "▲" : "▼"} {Math.abs(d).toFixed(1)}% so với {label}
     </div>
   );
 }
+
+type CampRow = Awaited<ReturnType<typeof campaignRows>>[number];
 
 export default async function AdsPage({ searchParams }: { searchParams: Promise<{ range?: string; from?: string; to?: string; seller?: string; acc?: string }> }) {
   const user = await requireUser(["ADMIN", "SUBADMIN", "SELLER"]);
   const admin = isAdminLike(user.role);
   const sp = await searchParams;
-  const r = presetRange(sp.range, sp.from, sp.to);
+  const r = presetRange(sp.range ?? "31d", sp.from, sp.to);
   const prev = previousRange(r);
 
   const accounts = await db
@@ -46,85 +47,108 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
   const shown = accounts.filter((a) => accountIds.includes(a.id));
   const accName = new Map(accounts.map((a) => [a.id, a.name]));
   const f: Filter = { from: r.from, to: r.to, accountIds };
+  const fPrev: Filter = { ...f, from: prev.from, to: prev.to };
 
-  const [cur, old, rev, revOld] = await Promise.all([
-    adsRows(f),
-    adsRows({ ...f, from: prev.from, to: prev.to }),
-    revenueRows(f),
-    revenueRows({ ...f, from: prev.from, to: prev.to }),
-  ]);
-  const grossOld = revOld.reduce((a, x) => a + x.gross, 0);
+  const [cur, old, camps, campsOld] = await Promise.all([adsRows(f), adsRows(fPrev), campaignRows(f), campaignRows(fPrev)]);
+
+  // Ngày nào chỉ có số tổng (tiện ích bản cũ) thì dựng dòng chiến dịch tạm từ số tổng
+  const withFallback = (rows: CampRow[], totals: typeof cur): CampRow[] => {
+    const has = new Set(rows.map((x) => `${x.accountId}|${x.day}`));
+    const extra: CampRow[] = [];
+    for (const t of totals) {
+      if (has.has(`${t.accountId}|${t.day}`)) continue;
+      const base = { id: "", createdAt: new Date(), accountId: t.accountId, day: t.day, budget: null, listings: null, impressions: 0, clicks: 0, sold: 0, limited: false, spreadDays: t.spreadDays };
+      if (t.priorityFee || t.adSales) extra.push({ ...base, campaignKey: "PRIORITY:*", name: "Priority (tổng)", type: "PRIORITY", fees: t.priorityFee, sales: t.adSales });
+      if (t.offsiteFee) extra.push({ ...base, campaignKey: "OFFSITE:*", name: "Offsite (tổng)", type: "OFFSITE", fees: t.offsiteFee, sales: 0 });
+    }
+    return [...rows, ...extra];
+  };
+  const all = withFallback(camps, cur);
+  const allOld = withFallback(campsOld, old);
+  const po = all.filter((x) => x.type !== "GENERAL");
+  const poOld = allOld.filter((x) => x.type !== "GENERAL");
+
   const c = sumAds(cur);
   const o = sumAds(old);
-  const gross = rev.reduce((a, x) => a + x.gross, 0);
-  const grossByAcc = new Map<string, number>();
-  for (const x of rev) grossByAcc.set(x.accountId, (grossByAcc.get(x.accountId) ?? 0) + x.gross);
+  const sold = po.reduce((a, x) => a + x.sold, 0);
+  const soldOld = poOld.reduce((a, x) => a + x.sold, 0);
 
-  // Ngày còn thiếu: trong khoảng đang xem (chỉ tính từ ngày bắt đầu theo dõi đến hôm qua theo eBay)
+  // Ngày còn thiếu (tới hôm qua theo eBay) của từng acc đang xem
+  const activeShown = shown.filter((a) => a.active);
+  const missingNow = new Map(await Promise.all(activeShown.map(async (a) => [a.id, await missingDays(a.id)] as const)));
+  const missingAccs = activeShown.filter((a) => missingNow.get(a.id)!.length);
+  const span = (m: string[]) => (m.length === 1 ? dm(m[0]) : m.length === 2 ? `${dm(m[0])}, ${dm(m[1])}` : `${dm(m[0])} → ${dm(m[m.length - 1])}`);
+
+  // Trục ngày của biểu đồ: từ ngày đầu tiên có ads (hoặc ngày bắt đầu theo dõi) đến hôm qua (theo eBay)
   const start = await adsStart();
   const y = adsYesterday();
-  const lo = [r.from, start].sort().at(-1)!;
+  const firstData = cur.map((x) => x.day).sort()[0];
+  const lo = [r.from, firstData ?? start].sort().at(-1)!;
   const hi = [r.to, y].sort()[0];
-  const expected = lo <= hi ? daysBetween(lo, hi) : [];
-  const have = new Set(cur.map((x) => `${x.accountId}|${x.day}`));
-  const activeShown = shown.filter((a) => a.active);
-  const missingByAcc = new Map(activeShown.map((a) => [a.id, expected.filter((d) => !have.has(`${a.id}|${d}`))]));
-  const missingTotal = [...missingByAcc.values()].reduce((a, x) => a + x.length, 0);
-  // Ngày thiếu tính tới hôm qua (để nhắc gửi bù), không phụ thuộc bộ lọc
-  const missingNow = new Map(await Promise.all(activeShown.map(async (a) => [a.id, await missingDays(a.id)] as const)));
+  const axis = lo <= hi ? daysBetween(lo, hi) : [];
+  const haveDay = new Set(cur.map((x) => x.day));
+  const series = (type: "PRIORITY" | "OFFSITE"): AdsDay[] =>
+    axis.map((d) => {
+      const rows = po.filter((x) => x.day === d && x.type === type);
+      const sum = (k: "fees" | "sales" | "clicks" | "impressions" | "sold") => rows.reduce((a, x) => a + x[k], 0);
+      const state: AdsDay["state"] = !haveDay.has(d) ? (d < start ? "none" : "missing") : rows.some((x) => x.spreadDays > 1) ? "spread" : "ok";
+      return { day: d, fees: sum("fees"), sales: sum("sales"), clicks: sum("clicks"), impressions: sum("impressions"), sold: sum("sold"), state };
+    });
+  const roasOf = (type: string) => {
+    const rows = po.filter((x) => x.type === type);
+    const fee = rows.reduce((a, x) => a + x.fees, 0);
+    return fee > 0 ? (rows.reduce((a, x) => a + x.sales, 0) / fee).toFixed(2) : "—";
+  };
 
-  const byDay = daysBetween(r.from, r.to).map((d) => {
-    const rows = cur.filter((x) => x.day === d);
-    return {
-      day: d,
-      priority: rows.reduce((a, x) => a + x.priorityFee, 0),
-      offsite: rows.reduce((a, x) => a + x.offsiteFee, 0),
-      sales: rows.reduce((a, x) => a + x.adSales, 0),
-      missing: expected.includes(d) ? activeShown.filter((a) => !have.has(`${a.id}|${d}`)).length : 0,
-    };
-  });
-
+  // Theo acc
+  const latestDay = new Map<string, string>();
+  for (const x of all) if ((latestDay.get(x.accountId) ?? "") < x.day) latestDay.set(x.accountId, x.day);
   const accRows = shown.map((a) => {
-    const rows = cur.filter((x) => x.accountId === a.id);
-    const s = sumAds(rows);
-    const budgets = rows.filter((x) => x.budget !== null).map((x) => x.budget!);
-    const last = rows.reduce<Date | null>((m, x) => (!m || x.updatedAt > m ? x.updatedAt : m), null);
-    return {
-      a,
-      s,
-      budget: budgets.length ? budgets.reduce((p, q) => p + q, 0) / budgets.length : null,
-      over: rows.filter(overBudget).length,
-      gross: grossByAcc.get(a.id) ?? 0,
-      last,
-      missing: missingByAcc.get(a.id) ?? [],
-    };
+    const rows = po.filter((x) => x.accountId === a.id);
+    const fee = rows.reduce((p, x) => p + x.fees, 0);
+    const sales = rows.reduce((p, x) => p + x.sales, 0);
+    const clicks = rows.reduce((p, x) => p + x.clicks, 0);
+    const limited = rows.some((x) => x.limited && x.day === latestDay.get(a.id));
+    return { a, fee, sales, clicks, limited, missing: missingNow.get(a.id) ?? [] };
   });
-  const dayRows = [...cur].sort((p, q) => (p.day === q.day ? (accName.get(p.accountId) ?? "").localeCompare(accName.get(q.accountId) ?? "") : p.day < q.day ? 1 : -1));
+
+  // Campaign overview: cộng dồn theo chiến dịch; budget / listings / hết budget lấy theo ngày mới nhất
+  const campMap = new Map<string, Camp & { _day: string }>();
+  for (const x of all) {
+    const k = `${x.accountId}|${x.campaignKey}`;
+    const m = campMap.get(k);
+    if (!m) {
+      campMap.set(k, {
+        key: x.campaignKey,
+        acc: accName.get(x.accountId) ?? "",
+        name: x.name,
+        type: x.type as Camp["type"],
+        budget: x.budget,
+        listings: x.listings,
+        impressions: x.impressions,
+        clicks: x.clicks,
+        sold: x.sold,
+        sales: x.sales,
+        fees: x.fees,
+        limited: x.limited,
+        _day: x.day,
+      });
+    } else {
+      for (const kk of ["impressions", "clicks", "sold", "sales", "fees"] as const) m[kk] += x[kk];
+      if (x.day >= m._day) Object.assign(m, { _day: x.day, name: x.name, budget: x.budget, listings: x.listings, limited: x.limited });
+    }
+  }
+  const campList: Camp[] = [...campMap.values()].map(({ _day, ...rest }) => (void _day, rest));
 
   return (
     <>
       <header>
         <h1>Quảng cáo</h1>
         <p className="muted">
-          Phí Priority + Offsite theo ngày của eBay, seller gửi bằng tiện ích từ trang Advertising (General đã trừ trong earnings nên không tính ở đây).
-          Từ {dmy(r.from)} đến {dmy(r.to)}.
+          Priority + Offsite theo ngày của eBay, seller gửi bằng tiện ích từ trang Advertising. Từ {dmy(r.from)} đến {dmy(r.to)}.
         </p>
       </header>
-      <DashFilters basePath="/ads" values={sp} from={r.from} to={r.to} sellers={admin ? sellers : undefined} accounts={accounts} />
-
-      {[...missingNow.values()].some((m) => m.length) && (
-        <div className="notice warn">
-          Còn thiếu ads:{" "}
-          {activeShown
-            .filter((a) => missingNow.get(a.id)!.length)
-            .map((a) => {
-              const m = missingNow.get(a.id)!;
-              return `${a.name} (${m.length === 1 ? dmy(m[0]).slice(0, 5) : `${dmy(m[0]).slice(0, 5)} → ${dmy(m[m.length - 1]).slice(0, 5)}, ${m.length} ngày`})`;
-            })
-            .join(" · ")}
-          . Seller mở Advertising trên eBay, chọn ngày còn thiếu rồi bấm “Gửi ads về web”.
-        </div>
-      )}
+      <DashFilters basePath="/ads" defaultRange="31d" values={sp} from={r.from} to={r.to} sellers={admin ? sellers : undefined} accounts={accounts} />
 
       <div className="kpis">
         <div className="kpi">
@@ -142,24 +166,26 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
           <Delta cur={c.roas ?? 0} prev={o.roas ?? 0} label={prev.label} />
         </div>
         <div className="kpi">
-          <div className="lbl">TACoS</div>
-          <div className="val">{pct(c.fee, gross)}</div>
-          <div className="sub">Phí ads ÷ tổng doanh số {usd(gross)}</div>
-          <Delta cur={gross ? c.fee / gross : 0} prev={grossOld ? o.fee / grossOld : 0} label={prev.label} costUp />
+          <div className="lbl">Chi phí / sp bán</div>
+          <div className="val">{sold ? usd(c.fee / sold) : "—"}</div>
+          <div className="sub">{sold} sản phẩm bán nhờ ads</div>
+          <Delta cur={sold ? c.fee / sold : 0} prev={soldOld ? o.fee / soldOld : 0} label={prev.label} costUp />
         </div>
-        <div className={`kpi${missingTotal ? "" : " empty"}`}>
-          <div className="lbl">Ngày chưa gửi</div>
-          <div className="val" style={missingTotal ? { color: "var(--warn)" } : undefined}>
-            {missingTotal}
+        <div className={`kpi${missingAccs.length ? "" : " empty"}`}>
+          <div className="lbl">Acc thiếu ads</div>
+          <div className="val" style={missingAccs.length ? { color: "var(--warn)" } : undefined}>
+            {missingAccs.length}
           </div>
-          <div className="sub">trong khoảng đang xem (acc × ngày)</div>
+          <div className="sub">
+            {missingAccs.length ? missingAccs.map((a) => `${a.name}: ${span(missingNow.get(a.id)!)}`).join(" · ") : "Đã gửi đủ tới hôm qua"}
+          </div>
         </div>
       </div>
 
-      <section className="card">
-        <h2 style={{ marginTop: 0 }}>Phí ads theo ngày</h2>
-        <AdsChart days={byDay} />
-      </section>
+      <div className="grid2 adsgrid">
+        <AdsLineChart title="Priority" days={series("PRIORITY")} roas={roasOf("PRIORITY")} />
+        <AdsLineChart title="Offsite" days={series("OFFSITE")} roas={roasOf("OFFSITE")} />
+      </div>
 
       <section className="card">
         <h2 style={{ marginTop: 0 }}>Theo acc</h2>
@@ -167,31 +193,25 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
           <thead>
             <tr>
               <th>Acc eBay</th>
-              <th className="num">Priority</th>
-              <th className="num">Offsite</th>
               <th className="num">Phí ads</th>
-              <th className="num">Budget TB/ngày</th>
+              <th className="num">Clicks</th>
+              <th className="num">CPC</th>
               <th className="num">ROAS</th>
-              <th className="num">TACoS</th>
-              <th>Tình trạng</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
-            {accRows.map(({ a, s, budget, over, gross: g, last, missing }) => (
+            {accRows.map(({ a, fee, sales, clicks, limited, missing }) => (
               <tr key={a.id}>
                 <td>{a.name}</td>
-                <td className="num">{s.priority ? usd(s.priority) : "—"}</td>
-                <td className="num">{s.offsite ? usd(s.offsite) : "—"}</td>
                 <td className="num">
-                  <b>{s.fee ? usd(s.fee) : "—"}</b>
+                  <b>{fee ? usd(fee) : "—"}</b>
                 </td>
-                <td className="num">{budget !== null ? usd(budget) : "—"}</td>
-                <td className="num">{roas(s.sales, s.fee)}</td>
-                <td className="num">{pct(s.fee, g)}</td>
+                <td className="num">{clicks || "—"}</td>
+                <td className="num">{clicks ? usd(fee / clicks) : "—"}</td>
+                <td className="num">{fee > 0 ? (sales / fee).toFixed(2) : "—"}</td>
                 <td>
-                  {missing.length > 0 && <span className="badge warn">thiếu {missing.length} ngày</span>}{" "}
-                  {over > 0 && <span className="badge bad">vượt budget {over} ngày</span>}{" "}
-                  {!missing.length && !over && <span className="muted small">{last ? `gửi ${timeAgo(last)}` : a.active ? "chưa có số" : "acc đã khoá"}</span>}
+                  {limited && <span className="badge bad">hết budget</span>} {missing.length > 0 && <span className="badge warn">thiếu {span(missing)}</span>}
                 </td>
               </tr>
             ))}
@@ -200,48 +220,12 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
       </section>
 
       <section className="card">
-        <h2 style={{ marginTop: 0 }}>Từng ngày</h2>
-        {dayRows.length ? (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Ngày</th>
-                <th>Acc eBay</th>
-                <th className="num">Priority</th>
-                <th className="num">Offsite</th>
-                <th className="num">Doanh số từ ads</th>
-                <th className="num">ROAS</th>
-                <th className="num">Budget</th>
-                <th>Gửi lúc</th>
-              </tr>
-            </thead>
-            <tbody>
-              {dayRows.map((x) => (
-                <tr key={`${x.accountId}|${x.day}`}>
-                  <td>{dmy(x.day)}</td>
-                  <td>{accName.get(x.accountId)}</td>
-                  <td className="num">{usd(x.priorityFee)}</td>
-                  <td className="num">{usd(x.offsiteFee)}</td>
-                  <td className="num">{usd(x.adSales)}</td>
-                  <td className="num">{roas(x.adSales, x.priorityFee + x.offsiteFee)}</td>
-                  <td className="num">
-                    {x.budget !== null ? usd(x.budget) : "—"} {overBudget(x) && <span className="badge bad">vượt</span>}
-                  </td>
-                  <td className="muted small">
-                    {timeAgo(x.updatedAt)}
-                    {x.spreadDays > 1 ? ` · chia đều ${x.spreadDays} ngày` : ""}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <p className="muted">Chưa có số ads trong khoảng này.</p>
-        )}
+        <h2 style={{ marginTop: 0 }}>Campaign overview</h2>
+        <CampaignTable rows={campList} />
       </section>
       <p className="muted">
-        ROAS = doanh số từ ads ÷ phí ads (Priority + Offsite). TACoS = phí ads ÷ tổng doanh số của acc (khách trả, đơn USD). Ngày của ads theo eBay (giờ Mỹ),
-        doanh thu theo giờ Việt Nam nên xem từng ngày có thể lệch nhẹ.
+        ROAS = Total sales ÷ Ad fees. Xem nhiều ngày: cộng dồn Impressions, Clicks, Sold, Sales, Ad fees rồi tính lại CTR, CPC, ROAS, ACOS; Budget và Listings
+        theo ngày mới nhất. General chỉ để xem (eBay đã trừ trong earnings). Ngày của ads theo eBay (giờ Mỹ).
       </p>
     </>
   );

@@ -251,6 +251,33 @@ export const adSpend = pgTable(
   (t) => [uniqueIndex("ad_spend_acc_day").on(t.accountId, t.day)],
 );
 
+// Bảng Campaign overview của eBay theo ngày: mỗi chiến dịch một dòng (Active, hoặc đã dừng nhưng ngày đó có phí).
+// Tiền theo cent. General chỉ để xem (eBay đã trừ phí General trong Order earnings).
+export const adCampaignDays = pgTable(
+  "ad_campaign_days",
+  {
+    id: id(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ebayAccounts.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    campaignKey: text("campaign_key").notNull(),
+    name: text("name").notNull(),
+    type: text("type").notNull(), // PRIORITY | OFFSITE | GENERAL
+    budget: integer("budget"),
+    listings: integer("listings"),
+    impressions: integer("impressions").notNull().default(0),
+    clicks: integer("clicks").notNull().default(0),
+    sold: integer("sold").notNull().default(0),
+    sales: integer("sales").notNull().default(0),
+    fees: integer("fees").notNull().default(0),
+    limited: boolean("limited").notNull().default(false),
+    spreadDays: integer("spread_days").notNull().default(1),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("ad_campaign_days_key").on(t.accountId, t.day, t.campaignKey)],
+);
+
 export const productVariants = pgTable(
   "product_variants",
   {

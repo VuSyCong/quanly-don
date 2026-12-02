@@ -5,7 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { allowedAccountIds, logActivity, requireUser } from "@/lib/auth";
 import { DESIGN_EDITORS } from "@/lib/designs";
-import { mergeKey, submitGroupToPrintify, type SubmitResult } from "@/lib/fulfill";
+import { mergeKey, submitGroupsParallel, type SubmitResult } from "@/lib/fulfill";
 import { deleteOrders, holdOrder, releaseHold } from "@/lib/hold";
 import { sendToPink } from "@/lib/designreq";
 import { PRE_PRODUCTION, matchOrder } from "@/lib/matching";
@@ -37,13 +37,12 @@ export async function bulkAction(_prev: BulkState, formData: FormData): Promise<
         const k = (merge && mergeKey(r)) || r.id;
         groups.set(k, [...(groups.get(k) ?? []), r.id]);
       }
-      const results: SubmitResult[] = [];
-      for (const g of groups.values()) results.push(...(await submitGroupToPrintify(g, user.id)));
+      const results: SubmitResult[] = await submitGroupsParallel([...groups.values()], user.id, 4);
       revalidatePath("/orders");
       return { results };
     }
     case "pink": {
-      const results = await sendToPink(rows.map((r) => r.id), user.id);
+      const results = await sendToPink(rows.map((r) => r.id), user.id, { skipSuggested: rows.length > 1 });
       revalidatePath("/orders");
       return { results };
     }

@@ -27,7 +27,13 @@ export function BulkBar({ types, tab, canDelete }: { types: Types; tab: string; 
     const res = state.results;
     const good = res?.filter((r) => r.ok).length ?? 0;
     if (state.error) toast(state.error, "bad");
-    else if (res) toast(`Thành công ${good}/${res.length} đơn`, good < res.length ? "bad" : "good");
+    else if (res) {
+      const skipped = res.filter((r) => (r as { skipped?: boolean }).skipped).length;
+      toast(
+        `Thành công ${good}/${res.length - skipped} đơn${skipped ? ` · bỏ qua ${skipped} đơn đang có design gợi ý` : ""}`,
+        good < res.length - skipped ? "bad" : "good",
+      );
+    }
     else if (state.ok) toast(state.ok, "good");
     // Chỉ giữ khung chi tiết khi có đơn lỗi cần xem
     setShowResult(!!res && good < res.length);

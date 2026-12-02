@@ -12,6 +12,7 @@ const TIME_OPTS: [string, string][] = [
   ["yesterday", "Hôm qua"],
   ["7d", "7 ngày"],
   ["30d", "30 ngày"],
+  ["31d", "31 ngày"],
   ["month", "Tháng này"],
   ["lastmonth", "Tháng trước"],
   ["custom", "Tuỳ chọn…"],
@@ -27,9 +28,9 @@ function Clear({ show, onClick, label }: { show: boolean; onClick: () => void; l
 }
 
 /** Bộ lọc trang Doanh thu / Thống kê đơn: Thời gian · Seller · Acc — đổi là lọc ngay. */
-export function DashFilters({ values, from, to, sellers, accounts, basePath = "/dashboard" }: { values: DashValues; from: string; to: string; sellers?: Opt[]; accounts: Acc[]; basePath?: string }) {
+export function DashFilters({ values, from, to, sellers, accounts, basePath = "/dashboard", defaultRange = "30d" }: { values: DashValues; from: string; to: string; sellers?: Opt[]; accounts: Acc[]; basePath?: string; defaultRange?: string }) {
   const router = useRouter();
-  const range = values.range || "30d";
+  const range = values.range || defaultRange;
   const [t, setT] = useState(range);
   const [f, setF] = useState(range === "custom" ? from : "");
   const [tt, setTt] = useState(range === "custom" ? to : "");
@@ -40,13 +41,13 @@ export function DashFilters({ values, from, to, sellers, accounts, basePath = "/
       v.from = undefined;
       v.to = undefined;
     }
-    if (v.range === "30d") v.range = undefined;
+    if (v.range === defaultRange) v.range = undefined;
     const p = new URLSearchParams();
     for (const [k, val] of Object.entries(v)) if (val) p.set(k, val);
     router.push(`${basePath}?${p}`);
   };
   const accs = accounts.filter((a) => !values.seller || a.sellerId === values.seller);
-  const active = range !== "30d" || !!values.seller || !!values.acc;
+  const active = range !== defaultRange || !!values.seller || !!values.acc;
 
   return (
     <div className="ofilters">
@@ -62,18 +63,18 @@ export function DashFilters({ values, from, to, sellers, accounts, basePath = "/
                 if (v !== "custom") go({ range: v });
               }}
             >
-              {TIME_OPTS.map(([k, label]) => (
+              {TIME_OPTS.filter(([k]) => k !== "31d" || basePath === "/ads").map(([k, label]) => (
                 <option key={k} value={k}>
                   {label}
                 </option>
               ))}
             </select>
             <Clear
-              show={t !== "30d"}
+              show={t !== defaultRange}
               label="thời gian"
               onClick={() => {
-                setT("30d");
-                go({ range: "30d" });
+                setT(defaultRange);
+                go({ range: defaultRange });
               }}
             />
           </div>

@@ -77,6 +77,7 @@
     render();
   }
 
+  const r2 = (n) => Math.round(n * 100) / 100;
   const money = (el) => {
     if (!el) return 0;
     const inp = el.querySelector("input");
@@ -94,40 +95,67 @@
     return null;
   }
 
-  /** Đọc bảng chiến dịch theo tên cột (seller có thể ẩn / đổi thứ tự cột). */
+  /** Đọc bảng Campaign overview theo tên cột (seller có thể ẩn / đổi thứ tự cột). */
   function readCampaigns() {
     const col = {};
     for (const h of document.querySelectorAll('[role="columnheader"][data-field]')) col[h.getAttribute("data-field")] = h.getAttribute("aria-colindex");
-    if (!col.adFees) return { error: "Không thấy cột “Ad fees” trong bảng chiến dịch. Bật cột Ad fees và Total sales (Customize metrics) rồi thử lại." };
-    const out = { priorityFee: 0, offsiteFee: 0, adSales: 0, budget: 0, hasBudget: false, campaigns: 0, noSales: !col.sales };
+    if (!col.adFees) return { error: "Không thấy cột “Ad fees” trong bảng chiến dịch. Bật đủ cột (Customize metrics) rồi thử lại." };
+    const missingCols = ["sales", "clicks", "impressions", "qtySold"].filter((f) => !col[f]);
+    const num = (el) => {
+      if (!el) return 0;
+      const m = (el.textContent || "").replace(/,/g, "").match(/(\d+(?:\.\d+)?)/);
+      return m ? parseFloat(m[1]) : 0;
+    };
+    const rows = [];
     for (const row of document.querySelectorAll('[role="row"]')) {
       const cell = (f) => (col[f] ? row.querySelector('[role="cell"][data-colindex="' + col[f] + '"]') : null);
-      const type = ((cell("adType") || {}).textContent || "").trim();
+      const typeText = ((cell("adType") || {}).textContent || "").trim();
+      if (!typeText) continue;
+      const type = /priority/i.test(typeText) ? "PRIORITY" : /offsite/i.test(typeText) ? "OFFSITE" : /general/i.test(typeText) ? "GENERAL" : null;
       if (!type) continue;
-      const isP = /priority/i.test(type);
-      const isO = /offsite/i.test(type);
-      if (!isP && !isO) continue; // General, Promoted Stores… bỏ qua
-      out.campaigns++;
-      const fee = money(cell("adFees"));
-      if (isP) out.priorityFee += fee;
-      else out.offsiteFee += fee;
-      out.adSales += money(cell("sales"));
       const status = ((cell("campaignStatus") || {}).textContent || "").trim();
-      const bud = cell("dailyBudget");
-      if (bud && /active/i.test(status)) {
-        const v = money(bud);
-        if (v > 0) {
-          out.budget += v;
-          out.hasBudget = true;
-        }
-      }
+      const active = /active/i.test(status);
+      const fees = money(cell("adFees"));
+      // Chỉ lấy chiến dịch đang chạy, hoặc đã dừng nhưng ngày đó vẫn có phí
+      if (!active && fees <= 0) continue;
+      const nameCell = cell("campaignName");
+      const name = ((nameCell || {}).textContent || "").trim() || typeText;
+      const link = nameCell && nameCell.querySelector("a[href]");
+      const idm = link && (link.getAttribute("href") || "").match(/(\d{6,})/);
+      const budCell = cell("dailyBudget");
+      const bud = budCell ? money(budCell) : 0;
+      rows.push({
+        key: idm ? idm[1] : type + ":" + name,
+        name: name.slice(0, 200),
+        type,
+        budget: active && bud > 0 ? r2(bud) : null,
+        listings: cell("listingId") && /\d/.test(cell("listingId").textContent || "") ? Math.round(num(cell("listingId"))) : null,
+        impressions: Math.round(num(cell("impressions"))),
+        clicks: Math.round(num(cell("clicks"))),
+        sold: Math.round(num(cell("qtySold"))),
+        sales: r2(money(cell("sales"))),
+        fees: r2(fees),
+        limited: /limited by budget/i.test(status),
+      });
     }
     const next = document.querySelector('button[aria-label="Next page"]:not([disabled]):not([aria-disabled="true"])');
-    if (next) out.morePages = true;
-    return out;
+    const po = rows.filter((x) => x.type !== "GENERAL");
+    const sum = (t, k) => po.filter((x) => x.type === t).reduce((a, x) => a + x[k], 0);
+    const budgets = po.filter((x) => x.budget);
+    return {
+      rows,
+      morePages: !!next,
+      missingCols,
+      priorityFee: sum("PRIORITY", "fees"),
+      offsiteFee: sum("OFFSITE", "fees"),
+      adSales: sum("PRIORITY", "sales") + sum("OFFSITE", "sales"),
+      budget: budgets.reduce((a, x) => a + x.budget, 0),
+      hasBudget: budgets.length > 0,
+      campaigns: po.length,
+      noSales: !col.sales,
+    };
   }
 
-  const r2 = (n) => Math.round(n * 100) / 100;
 
   async function send() {
     const range = selectedRange();
@@ -140,8 +168,10 @@
     const [from, to] = range;
     const fee = c.priorityFee + c.offsiteFee;
     const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+    if (days > 1 && !window.confirm("Bạn đang chọn " + days + " ngày. Web sẽ CHIA ĐỀU số cho từng ngày nên biểu đồ không đúng thực tế.\nNên chọn từng ngày một (Custom → cùng 1 ngày) rồi gửi.\n\nVẫn gửi cả khoảng?")) return;
+    if (c.missingCols.length) Q.toast("Thiếu cột " + c.missingCols.join(", ") + " — bật thêm trong Customize metrics để web có đủ số.", "warn", 8000);
     const msg =
-      "Gửi ads " + (from === to ? "ngày " + dm(from) : "từ " + dm(from) + " đến " + dm(to) + " (" + days + " ngày, web chia đều cho từng ngày)") + ":\n" +
+      "Gửi ads " + (from === to ? "ngày " + dm(from) : "từ " + dm(from) + " đến " + dm(to) + " (" + days + " ngày, chia đều)") + ":\n" +
       "Priority $" + r2(c.priorityFee).toFixed(2) + " · Offsite $" + r2(c.offsiteFee).toFixed(2) + "\n" +
       "Doanh số từ ads $" + r2(c.adSales).toFixed(2) + (fee > 0 ? " · ROAS " + (c.adSales / fee).toFixed(2) : "") +
       (c.hasBudget ? "\nNgân sách / ngày $" + r2(c.budget).toFixed(2) : "") +
@@ -156,6 +186,7 @@
       adSales: r2(c.adSales),
       budget: c.hasBudget ? r2(c.budget) : null,
       campaigns: c.campaigns,
+      rows: c.rows,
     });
     if (res && res.status === 409) return Q.banner(res.data.error);
     if (!res || !res.ok) return Q.toast((res && res.data && res.data.error) || "Không gửi được ads về web.", "warn", 8000);

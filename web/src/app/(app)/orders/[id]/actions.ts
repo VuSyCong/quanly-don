@@ -65,6 +65,9 @@ export async function rejectMatch(formData: FormData) {
       matchScore: null,
     })
     .where(eq(orderItems.id, item.id));
+  // Đang gắn theo Item ID → gỡ luôn liên kết Item ID → design này, để đơn mới của listing không bị gắn sai lại
+  if (!item.order.personalized)
+    await db.delete(designItems).where(and(eq(designItems.itemId, item.itemId), eq(designItems.designId, item.designId)));
   await matchOrder(item.orderId);
   await logActivity(user.id, "match_reject", item.orderId, { itemId: item.itemId, designId: item.designId });
   revalidatePath(`/orders/${item.orderId}`);
@@ -108,6 +111,9 @@ export async function unlinkDesign(formData: FormData) {
       matchScore: null,
     })
     .where(eq(orderItems.id, item.id));
+  // Đang gắn theo Item ID → gỡ luôn liên kết Item ID → design này, để đơn mới của listing không bị gắn sai lại
+  if (!item.order.personalized)
+    await db.delete(designItems).where(and(eq(designItems.itemId, item.itemId), eq(designItems.designId, item.designId)));
   await matchOrder(item.orderId);
   await logActivity(user.id, "match_unlink", item.orderId, { itemId: item.itemId, designId: item.designId });
   revalidatePath(`/orders/${item.orderId}`);
@@ -233,6 +239,7 @@ export async function rejectMatchGroup(formData: FormData) {
       .where(eq(orderItems.id, it.id));
     await matchOrder(it.orderId);
   }
+  await db.delete(designItems).where(and(eq(designItems.itemId, itemId), eq(designItems.designId, designId)));
   await logActivity(user.id, "match_reject_group", undefined, { itemId, designId, n: items.length });
 }
 

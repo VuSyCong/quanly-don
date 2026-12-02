@@ -134,7 +134,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       .where(and(eq(orderItems.orderId, orders.id), inArray(schema.designRequests.status, ["draft", "new", "todo", "doing", "pink_check", "inreview", "needfix"]))),
   );
   const SRC: Record<string, SQL> = {
-    none: and(inArray(orders.status, ["NEW", "NO_DESIGN"]), sql`not ${openPink}`)!,
+    confirm: and(eq(orders.status, "NEW"), sql`not ${openPink}`)!,
+    nodesign: and(eq(orders.status, "NO_DESIGN"), sql`not ${openPink}`)!,
     pink: openPink,
     manual: and(eq(orders.status, "DESIGNING"), sql`not ${openPink}`)!,
   };
@@ -313,7 +314,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         <div className="chips">
           {[
             ["", "Tất cả"],
-            ["none", "Chưa gửi ai"],
+            ["confirm", "Cần xác nhận"],
+            ["nodesign", "Chưa có design"],
             ["pink", "Đã gửi PinkDesign"],
             ["manual", "Đang làm tay"],
           ].map(([k, t]) => (

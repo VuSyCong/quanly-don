@@ -124,3 +124,81 @@ export function sumAds(rows: AdRow[]) {
 
 /** Ngày vượt ngân sách: phí Priority + Offsite của ngày > tổng daily budget. */
 export const overBudget = (r: AdRow) => r.budget !== null && r.budget > 0 && r.priorityFee + r.offsiteFee > r.budget + 0.005;
+
+export type CampaignIn = {
+  key: string;
+  name: string;
+  type: "PRIORITY" | "OFFSITE" | "GENERAL";
+  budget: number | null; // USD
+  listings: number | null;
+  impressions: number;
+  clicks: number;
+  sold: number;
+  sales: number; // USD
+  fees: number; // USD
+  limited: boolean;
+};
+
+/**
+ * Lưu bảng Campaign overview cho khoảng ngày (nhiều ngày thì chia đều), ghi đè ngày đã có,
+ * và cập nhật tổng Priority + Offsite theo ngày (dùng cho lợi nhuận).
+ */
+export async function saveCampaigns(accountId: string, from: string, to: string, list: CampaignIn[]) {
+  const days = daysBetween(from, to);
+  const n = days.length;
+  const part = (total: number, i: number) => Math.floor(total / n) + (i < total % n ? 1 : 0);
+  const c = (x: number) => Math.round(x * 100);
+  for (let i = 0; i < n; i++) {
+    const day = days[i];
+    await db.delete(schema.adCampaignDays).where(and(eq(schema.adCampaignDays.accountId, accountId), eq(schema.adCampaignDays.day, day)));
+    const rows = list.map((x) => ({
+      accountId,
+      day,
+      campaignKey: x.key.slice(0, 200),
+      name: x.name.slice(0, 200),
+      type: x.type,
+      budget: x.budget === null ? null : c(x.budget),
+      listings: x.listings,
+      impressions: part(Math.round(x.impressions), i),
+      clicks: part(Math.round(x.clicks), i),
+      sold: part(Math.round(x.sold), i),
+      sales: part(c(x.sales), i),
+      fees: part(c(x.fees), i),
+      limited: x.limited,
+      spreadDays: n,
+    }));
+    // Trùng khoá (2 chiến dịch cùng tên) → gộp
+    const merged = new Map<string, (typeof rows)[number]>();
+    for (const r of rows) {
+      const m = merged.get(r.campaignKey);
+      if (!m) merged.set(r.campaignKey, { ...r });
+      else for (const k of ["impressions", "clicks", "sold", "sales", "fees"] as const) m[k] += r[k];
+    }
+    if (merged.size) await db.insert(schema.adCampaignDays).values([...merged.values()]);
+    const po = [...merged.values()].filter((r) => r.type !== "GENERAL");
+    const sum = (t: string, k: "fees" | "sales") => po.filter((r) => r.type === t).reduce((a, r) => a + r[k], 0);
+    const budgets = po.filter((r) => r.budget !== null && r.fees >= 0).map((r) => r.budget!);
+    const agg = {
+      priorityFee: sum("PRIORITY", "fees"),
+      offsiteFee: sum("OFFSITE", "fees"),
+      adSales: sum("PRIORITY", "sales") + sum("OFFSITE", "sales"),
+      budget: budgets.length ? budgets.reduce((a, b) => a + b, 0) : null,
+      spreadDays: n,
+      updatedAt: new Date(),
+    };
+    await db.insert(adSpend).values({ accountId, day, ...agg }).onConflictDoUpdate({ target: [adSpend.accountId, adSpend.day], set: agg });
+  }
+  return n;
+}
+
+export type CampaignRow = Omit<typeof schema.adCampaignDays.$inferSelect, "id" | "createdAt">;
+
+/** Dòng chiến dịch theo ngày trong khoảng (tiền đổi sang USD). */
+export async function campaignRows(f: { from: string; to: string; accountIds: string[] | null }) {
+  const t = schema.adCampaignDays;
+  const rows = await db
+    .select()
+    .from(t)
+    .where(and(gte(t.day, f.from), lte(t.day, f.to), f.accountIds ? (f.accountIds.length ? inArray(t.accountId, f.accountIds) : sql`false`) : undefined));
+  return rows.map((r) => ({ ...r, sales: r.sales / 100, fees: r.fees / 100, budget: r.budget === null ? null : r.budget / 100 }));
+}

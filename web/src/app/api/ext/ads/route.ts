@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
 import { accountFromRequest, checkPageAccount, corsHeaders, json, touchAccount } from "@/lib/extkey";
-import { adsToday, daysBetween, isDay, missingDays, saveAds } from "@/lib/ads";
+import { adsToday, daysBetween, isDay, missingDays, saveAds, saveCampaigns } from "@/lib/ads";
 
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: corsHeaders });
@@ -19,6 +19,25 @@ const bodySchema = z.object({
   adSales: money.optional(),
   budget: money.nullish(),
   campaigns: z.number().int().min(0).max(500).optional(),
+  // Bảng Campaign overview (tiện ích ≥ 0.4.6)
+  rows: z
+    .array(
+      z.object({
+        key: z.string().min(1).max(200),
+        name: z.string().max(200),
+        type: z.enum(["PRIORITY", "OFFSITE", "GENERAL"]),
+        budget: money.nullable(),
+        listings: z.number().int().min(0).max(10_000_000).nullable(),
+        impressions: z.number().min(0).max(1e10),
+        clicks: z.number().min(0).max(1e9),
+        sold: z.number().min(0).max(1e7),
+        sales: money,
+        fees: money,
+        limited: z.boolean(),
+      }),
+    )
+    .max(500)
+    .optional(),
 });
 
 /**
@@ -43,7 +62,9 @@ export async function POST(req: Request) {
     if (to >= adsToday()) return json({ error: "Số của hôm nay chưa chốt. Chọn ngày hôm qua (hoặc ngày còn thiếu) rồi gửi." }, 400);
     if (daysBetween(from, to).length > 31) return json({ error: "Khoảng ngày quá dài (tối đa 31 ngày)." }, 400);
     const c = (n?: number | null) => Math.round((n ?? 0) * 100);
-    const n = await saveAds(account.id, from, to, {
+    const n = b.rows
+      ? await saveCampaigns(account.id, from, to, b.rows)
+      : await saveAds(account.id, from, to, {
       priorityFee: c(b.priorityFee),
       offsiteFee: c(b.offsiteFee),
       adSales: c(b.adSales),

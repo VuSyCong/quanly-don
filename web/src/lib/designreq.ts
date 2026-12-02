@@ -19,10 +19,11 @@ function bigImage(url: string | null) {
   return url ? url.replace(/s-l\d+(\.\w+)/, "s-l1600$1") : null;
 }
 
-export type SendResult = { orderId: string; ebayOrderId: string; ok: boolean; message: string };
+export type SendResult = { orderId: string; ebayOrderId: string; ok: boolean; message: string; skipped?: boolean };
 
 /** Fulfill bấm "Gửi PinkDesign": tạo task cho các sản phẩm còn thiếu design. Cùng Item ID chỉ tạo 1 task. */
-export async function sendToPink(orderIds: string[], userId: string): Promise<SendResult[]> {
+/** skipSuggested: bỏ qua đơn đang có design gợi ý (chờ xác nhận) — dùng khi gửi hàng loạt để không gửi nhầm. */
+export async function sendToPink(orderIds: string[], userId: string, opts?: { skipSuggested?: boolean }): Promise<SendResult[]> {
   const s = await getPinkSettings();
   const results: SendResult[] = [];
   const rows = await db.query.orders.findMany({
@@ -37,6 +38,10 @@ export async function sendToPink(orderIds: string[], userId: string): Promise<Se
     const base = { orderId: o.id, ebayOrderId: o.ebayOrderId };
     if (!DESIGN_STAGE.includes(o.status as (typeof DESIGN_STAGE)[number])) {
       results.push({ ...base, ok: false, message: "Đơn không ở bước cần design." });
+      continue;
+    }
+    if (opts?.skipSuggested && o.items.some((it) => it.matchType === "POSSIBLE" || (it.matchCandidates?.length ?? 0) > 0)) {
+      results.push({ ...base, ok: false, skipped: true, message: "Bỏ qua: đơn đang có design gợi ý — xác nhận hoặc bấm “Không phải mẫu này” trước." });
       continue;
     }
     const need = o.items.filter((it) => {
