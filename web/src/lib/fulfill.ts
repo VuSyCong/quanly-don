@@ -183,7 +183,7 @@ export async function buildMangoOrder(order: FullOrder) {
       quantity: it.quantity,
       production_config: "default",
       print_files,
-      ...(mock ? { preview_files: [{ key: "mockup_front_url", url: mock }] } : {}),
+      ...(mock ? { preview_files: [{ key: "front", url: mock }] } : {}),
     });
   }
   if (!order.address1 || !order.city || !order.postalCode) problems.push("Địa chỉ giao hàng thiếu (địa chỉ, thành phố hoặc mã bưu điện).");
