@@ -131,7 +131,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       .select({ one: sql`1` })
       .from(orderItems)
       .innerJoin(schema.designRequests, eq(schema.designRequests.id, orderItems.designRequestId))
-      .where(and(eq(orderItems.orderId, orders.id), inArray(schema.designRequests.status, ["draft", "new", "todo", "doing", "pink_check", "inreview", "needfix"]))),
+      .where(and(eq(orderItems.orderId, orders.id), sql`coalesce(${schema.designRequests.status}, 'new') not in ('cancelled', 'archived')`)),
   );
   const SRC: Record<string, SQL> = {
     confirm: and(eq(orders.status, "NEW"), sql`not ${openPink}`)!,
@@ -264,7 +264,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   // Gộp trạng thái đơn + nguồn design thành 1 nhãn (solid = tô đặc, dùng ở chế độ Thẻ)
   const statusBadge = (o: (typeof rows)[number], solid = false) => {
     const b = (tone: string, text: string) => <span className={`badge ${tone}${solid ? " solid" : ""}`}>{text}</span>;
-    const reqs = o.items.map((it) => it.designRequest).filter((r) => r && r.status !== "cancelled");
+    const reqs = o.items.map((it) => it.designRequest).filter((r) => r && r.status !== "cancelled" && r.status !== "archived");
     if (reqs.length && ["NO_DESIGN", "DESIGNING", "CHECKING"].includes(o.status)) {
       const err = reqs.some((r) => r!.error);
       const rs = reqs[0]!.status ?? "new";

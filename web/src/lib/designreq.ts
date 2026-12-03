@@ -1,5 +1,5 @@
 // Gửi yêu cầu làm design sang PinkDesign, nhận design về để fulfill kiểm tra, báo lại kết quả kiểm tra.
-import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 import { logActivity } from "./auth";
 import { commentTask, createTask, getTask, PinkError, setTaskStatus, type PinkTask } from "./pink";
@@ -12,7 +12,9 @@ import { setDesignItemIds } from "./designs";
 import { matchOrder } from "./matching";
 
 const { orders, orderItems, designRequests, designs, designFiles } = schema;
-const OPEN = ["draft", "new", "todo", "doing", "pink_check", "inreview", "needfix"];
+// Trạng thái task Pink đã kết thúc. Mọi trạng thái khác (kể cả trạng thái mới Pink thêm sau) coi là đang mở.
+export const PINK_CLOSED = ["done", "archived", "cancelled"];
+const isOpen = (st: string | null) => !PINK_CLOSED.includes(st ?? "new");
 const DESIGN_STAGE = ["NEW", "NO_DESIGN", "DESIGNING"] as const;
 
 function bigImage(url: string | null) {
@@ -45,7 +47,7 @@ export async function sendToPink(orderIds: string[], userId: string, opts?: { sk
       continue;
     }
     const need = o.items.filter((it) => {
-      if (it.designRequest && OPEN.includes(it.designRequest.status ?? "new") && !it.designRequest.error) return false;
+      if (it.designRequest && isOpen(it.designRequest.status) && !it.designRequest.error) return false;
       const good = it.designId && (it.design?.status === "ACTIVE" || it.design?.status === "CHECKING");
       return o.personalized ? !(good && it.matchType === "ORDER") : !(good && ["EXACT", "CONFIRMED", "ORDER"].includes(it.matchType));
     });
@@ -59,7 +61,7 @@ export async function sendToPink(orderIds: string[], userId: string, opts?: { sk
         // Cùng Item ID (không cá nhân hoá) đang có task mở → dùng chung, không tạo thêm
         if (!o.personalized) {
           const open = await db.query.designRequests.findFirst({
-            where: and(eq(designRequests.itemId, it.itemId), eq(designRequests.personalized, false), inArray(designRequests.status, OPEN)),
+            where: and(eq(designRequests.itemId, it.itemId), eq(designRequests.personalized, false), or(isNull(designRequests.status), notInArray(designRequests.status, PINK_CLOSED))),
           });
           if (open) {
             await db.update(orderItems).set({ designRequestId: open.id }).where(eq(orderItems.id, it.id));
