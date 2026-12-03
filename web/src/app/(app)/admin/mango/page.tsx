@@ -3,6 +3,7 @@ import { getMangoSettings } from "@/lib/settings";
 import { productionLines, type MangoLine } from "@/lib/mango";
 import { SyncNowButton } from "../printify/forms";
 import { MangoTokenForm, MangoWebhookButton } from "./forms";
+import { ConnError, ConnTabs } from "@/components/ConnTabs";
 
 export default async function MangoPage() {
   await requireUser(["ADMIN"]);
@@ -18,6 +19,7 @@ export default async function MangoPage() {
   }
   return (
     <>
+      <ConnTabs active="mango" />
       <header>
         <h1>Kết nối Mango</h1>
         <p className="muted">
@@ -25,6 +27,7 @@ export default async function MangoPage() {
           chọn sản phẩm và dây chuyền sản xuất.
         </p>
       </header>
+      <ConnError active="mango" />
       <div className="notice warn">
         Mango đi đơn theo SKU và <strong>in file đúng như file bạn gửi</strong> (không chỉnh vị trí như Printify), nên file design cần đúng khổ in của
         Mango. Đơn mới tạo ở trạng thái <strong>new_order</strong> (chờ thanh toán) — hãy kiểm tra bên Mango đơn có tự trừ tiền / tự sản xuất không.

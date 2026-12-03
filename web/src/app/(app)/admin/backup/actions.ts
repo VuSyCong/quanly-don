@@ -41,7 +41,7 @@ export async function saveBackup(_p: State, formData: FormData): Promise<State> 
 
 export async function backupNow(_p: State): Promise<State> {
   const user = await requireUser(["ADMIN"]);
-  const started = kickBackup(`Bấm tay (${user.name})`);
+  const started = await kickBackup(`Bấm tay (${user.name})`);
   await logActivity(user.id, "backup_now");
   revalidatePath("/admin/backup");
   return started ? { ok: "Đã bắt đầu sao lưu. Tải lại trang sau ít phút để xem kết quả." } : { error: "Đang sao lưu, đợi lần này xong đã." };

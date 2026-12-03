@@ -101,11 +101,15 @@ export function startupRematch() {
     } catch (e) {
       console.error("Place đơn A2K lỗi:", e);
     }
+    // Kiểm tra tình trạng kết nối nhà in / Pink mỗi 30 phút (chấm đỏ trên menu Kết nối)
+    if (slot.endsWith(":00") || slot.endsWith(":30")) {
+      void import("./connhealth").then((m) => m.refreshConnHealth()).catch((e) => console.error("Kiểm tra kết nối lỗi:", e));
+    }
     // Sao lưu tự động mỗi ngày vào giờ đã đặt
     try {
       const { getBackupSettings, backupConfigured, kickBackup, BACKUP_DEFAULT_TIME } = await import("./backup");
       const b = await getBackupSettings();
-      if (backupConfigured(b) && slot === (b.time ?? BACKUP_DEFAULT_TIME)) kickBackup(`Tự động ${slot}`);
+      if (backupConfigured(b) && slot === (b.time ?? BACKUP_DEFAULT_TIME)) await kickBackup(`Tự động ${slot}`);
     } catch (e) {
       console.error("Sao lưu tự động lỗi:", e);
     }

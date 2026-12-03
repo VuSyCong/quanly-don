@@ -186,9 +186,13 @@ async function syncFiles(s3: S3Client, bucket: string, onStep: (t: string) => Pr
           await onStep(`Đang chép file design ${done}/${todo.length}`);
         }
       } catch (e) {
+        // File bị xoá / tạo lại trong lúc sao lưu (vd ảnh xem trước khi sửa design): bỏ qua, không tính là lỗi
+        if ((e as NodeJS.ErrnoException)?.code === "ENOENT" || /ENOENT/.test(String((e as Error)?.message ?? ""))) {
+          delete manifest[f.rel];
+          continue;
+        }
         failed++;
         lastErr = s3Message(e);
-        // File bị xoá giữa chừng thì bỏ qua
       }
     }
   };
@@ -236,8 +240,11 @@ export async function runBackup(source: string): Promise<BackupLast> {
 }
 
 /** Bắt đầu sao lưu ở nền (nút "Sao lưu ngay"). */
-export function kickBackup(source: string) {
+export async function kickBackup(source: string) {
   if (running) return false;
+  // Đang có lần chạy khác (ghi trong cài đặt; khởi động lại server thì cờ này được xoá) thì không chạy chồng
+  const cur = (await getBackupSettings()).running;
+  if (cur && Date.now() - new Date(cur.since).getTime() < 12 * 3600_000) return false;
   void runBackup(source).catch((e) => console.error("Sao lưu lỗi:", e));
   return true;
 }
@@ -248,6 +255,7 @@ export const backupRunning = () => running;
 export async function backupAlert(): Promise<string | null> {
   const s = await getBackupSettings();
   if (!backupConfigured(s)) return null;
+  if (s.running) return null;
   if (s.last && !s.last.ok && !running) return `Sao lưu gần nhất bị lỗi: ${s.last.error ?? "không rõ"}. Vào Admin → Sao lưu để xem.`;
   const okAt = s.lastOkAt ? new Date(s.lastOkAt).getTime() : 0;
   const since = okAt ? Date.now() - okAt : Infinity;

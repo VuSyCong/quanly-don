@@ -3,6 +3,7 @@ import { getPrintifySettings } from "@/lib/settings";
 import { shops, type PShop } from "@/lib/printify";
 import { saveShop } from "./actions";
 import { SyncNowButton, SyncTimesForm, TokenForm } from "./forms";
+import { ConnError, ConnTabs } from "@/components/ConnTabs";
 
 export default async function PrintifyPage() {
   await requireUser(["ADMIN"]);
@@ -18,6 +19,7 @@ export default async function PrintifyPage() {
   }
   return (
     <>
+      <ConnTabs active="printify" />
       <header>
         <h1>Kết nối Printify</h1>
         <p className="muted">
@@ -25,6 +27,7 @@ export default async function PrintifyPage() {
           mã hoá trước khi lưu, không ai xem lại được.
         </p>
       </header>
+      <ConnError active="printify" />
       <div className="notice warn">
         Để đơn đứng ở <strong>On hold</strong> sau khi đi, shop Printify phải để duyệt đơn <strong>Manual</strong> (Printify → Store
         settings → Order approval). Nếu để tự động, Printify sẽ tự gửi sản xuất sau 24 giờ.

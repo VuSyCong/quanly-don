@@ -11,6 +11,7 @@ import { SyncNowButton } from "../printify/forms";
 import { newWebhookKey, savePinkDefaults } from "./actions";
 import { DesignFeeForm, DriveKeyForm, PinkTokenForm, RetryPinkButton } from "./forms";
 import { designFeeUsd } from "@/lib/revenue";
+import { ConnError, ConnTabs } from "@/components/ConnTabs";
 
 export default async function PinkPage() {
   await requireUser(["ADMIN"]);
@@ -33,6 +34,7 @@ export default async function PinkPage() {
 
   return (
     <>
+      <ConnTabs active="pinkdesign" />
       <header>
         <h1>Kết nối PinkDesign</h1>
         <p className="muted">
@@ -40,6 +42,7 @@ export default async function PinkPage() {
           đơn chưa có design; design làm xong tự về tab “Chờ kiểm tra”.
         </p>
       </header>
+      <ConnError active="pinkdesign" />
       <div className="grid2">
         <section className="card">
           <h2>API key</h2>

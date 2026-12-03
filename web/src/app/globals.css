@@ -545,3 +545,11 @@ html.dark .badge.teal { background: #04342c; color: #9fe1cb; border-color: #0f6e
 .shotstrip .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .shotstrip .shot button { position: absolute; top: 1px; right: 1px; width: 18px; height: 18px; line-height: 16px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 13px; cursor: pointer; }
 ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; line-height: 1.55; }
+.nav .dot.alertdot { min-width: 9px; width: 9px; height: 9px; padding: 0; top: -2px; right: -4px; }
+.navalert { display: inline-block; margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: #e5484d; }
+.conntabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 0 16px; }
+.conntabs a { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; color: var(--muted, #6b7280); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
+.conntabs a:hover { color: inherit; }
+.conntabs a.on { color: inherit; border-bottom-color: var(--accent, #3b5bdb); }
+.conntabs .cdot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.cdot.ok { background: #1d9e75; } .cdot.none { background: #b4b2a9; } .cdot.error { background: #e24b4a; }

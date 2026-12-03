@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LogoMark } from "./Logo";
 
-export type NavItem = { href: string; match: string; label: string; icon: keyof typeof ICONS; count?: number; groupStart?: boolean };
+export type NavItem = { href: string; match: string | string[]; label: string; icon: keyof typeof ICONS; count?: number; alert?: boolean; groupStart?: boolean };
 
 const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 const ICONS = {
@@ -111,13 +111,19 @@ export function Sidebar({
       {items.map((it) => (
         <div key={it.href}>
           {it.groupStart && <span className="sep" />}
-          <Link href={it.href} className={path.startsWith(it.match) ? "on" : ""} title={it.label}>
+          <Link
+            href={it.href}
+            className={(Array.isArray(it.match) ? it.match : [it.match]).some((m) => path.startsWith(m)) ? "on" : ""}
+            title={it.alert ? `${it.label} (có kết nối đang lỗi)` : it.label}
+          >
             <span className="ico">
               <Icon name={it.icon} />
               {!!it.count && <span className="dot">{it.count}</span>}
+              {!it.count && it.alert && <span className="dot alertdot" />}
             </span>
             <span className="lbl">{it.label}</span>
             {!!it.count && <span className="navcount lbl">{it.count}</span>}
+            {!it.count && it.alert && <span className="navalert lbl" />}
           </Link>
         </div>
       ))}

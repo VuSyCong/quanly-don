@@ -10,7 +10,8 @@ export default async function BackupPage() {
   await requireUser(["ADMIN"]);
   const s = await getBackupSettings();
   const ok = backupConfigured(s);
-  const run = backupRunning() ? s.running : null;
+  // Tiến độ đọc từ cài đặt (trang và tiến trình sao lưu có thể chạy ở 2 phần khác nhau của server). Khởi động lại thì cờ này được xoá.
+  const run = s.running ?? (backupRunning() ? { since: new Date().toISOString(), step: "Đang sao lưu" } : null);
   const last = s.last;
   return (
     <>
@@ -22,7 +23,7 @@ export default async function BackupPage() {
         </p>
       </header>
 
-      {run && <div className="notice">⏳ {run.step}… (bắt đầu {when(run.since)})</div>}
+      {run && <div className="notice">⏳ {run.step}… (bắt đầu {when(run.since)}). Tải lại trang để xem tiến độ mới.</div>}
       {last && !last.ok && !run && <div className="notice bad">Lần sao lưu gần nhất ({when(last.at)}) bị lỗi: {last.error}</div>}
 
       <div className="grid2">

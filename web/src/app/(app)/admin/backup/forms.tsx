@@ -17,7 +17,11 @@ export function BackupForm(p: { bucket?: string; region?: string; accessKeyId?: 
       </label>
       <label>
         Access key ID
-        <input name="accessKeyId" defaultValue={p.accessKeyId ?? ""} placeholder="AKIA…" autoComplete="off" />
+        <input
+          name="accessKeyId"
+          autoComplete="off"
+          placeholder={p.accessKeyId ? `Đã lưu ${p.accessKeyId.slice(0, 4)}…${p.accessKeyId.slice(-4)}, để trống nếu không đổi` : "AKIA…"}
+        />
       </label>
       <label>
         Secret access key
