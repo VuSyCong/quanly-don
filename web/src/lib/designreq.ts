@@ -4,7 +4,7 @@ import { db, schema } from "./db";
 import { logActivity } from "./auth";
 import { publicFileUrl } from "./pubfile";
 import { commentTask, createTask, getTask, PinkError, setTaskStatus, type PinkTask } from "./pink";
-import { getPinkSettings, savePinkSettings } from "./settings";
+import { getPinkSettings, getSetting, savePinkSettings, setSetting } from "./settings";
 import { fetchDesignFromLink } from "./remote";
 import { driveFolderId, listDesignFiles, positionFromName } from "./drivefolder";
 import sharp from "sharp";
@@ -77,8 +77,8 @@ export async function sendToPink(orderIds: string[], userId: string, opts?: { sk
           `Item ID: ${it.itemId}`,
           it.variation ? `Biến thể: ${it.variation}` : "",
           it.color ? `Màu áo: ${it.color}` : "",
-          o.personalized && o.personalizationText ? `NỘI DUNG KHÁCH YÊU CẦU IN: ${o.personalizationText}` : "",
-          o.buyerNote ? `Ghi chú của khách: ${o.buyerNote}` : "",
+          // Đơn cá nhân hoá: mô tả giống đơn thường; nội dung khách yêu cầu do người gửi tự ghi sau khi task lên draft
+          !o.personalized && o.buyerNote ? `Ghi chú của khách: ${o.buyerNote}` : "",
           `Đơn eBay: ${o.ebayOrderId}`,
         ].filter(Boolean);
         const img = bigImage(it.imageUrl);
@@ -419,5 +419,46 @@ export async function fixStuckPinkRevisions() {
       n++;
     } catch {}
   }
+  return n;
+}
+
+
+/**
+ * Sửa 1 lần: đơn có task Pink đã bị "Bỏ ghép" / "Không phải mẫu này" khỏi chính design Pink giao cho nó
+ * (do phím N trong khung kiểm tra từng gỡ design đã Không đạt). Gắn lại design, khôi phục liên kết Item ID.
+ */
+export async function repairPinkUnlinks(): Promise<number> {
+  const FLAG = "repair_pink_unlink_v1";
+  if (await getSetting(FLAG)) return 0;
+  const rows = await db
+    .select({ item: orderItems, req: designRequests })
+    .from(orderItems)
+    .innerJoin(designRequests, eq(designRequests.id, orderItems.designRequestId))
+    .innerJoin(designs, eq(designs.id, designRequests.designId))
+    .where(and(isNull(orderItems.designId), isNotNull(designRequests.designId), notInArray(designRequests.status, ["cancelled", "archived"])));
+  let n = 0;
+  const orderIds = new Set<string>();
+  for (const { item, req } of rows) {
+    const did = req.designId!;
+    if (!item.rejectedDesignIds.includes(did)) continue; // chưa từng bị gỡ khỏi design này
+    await db
+      .update(orderItems)
+      .set({
+        designId: did,
+        matchType: req.personalized ? "ORDER" : "CONFIRMED",
+        matchScore: 100,
+        rejectedDesignIds: item.rejectedDesignIds.filter((x) => x !== did),
+      })
+      .where(eq(orderItems.id, item.id));
+    if (!req.personalized) {
+      const has = await db.query.designItems.findFirst({ where: eq(schema.designItems.itemId, item.itemId) });
+      if (!has) await db.insert(schema.designItems).values({ itemId: item.itemId, designId: did, title: item.title });
+    }
+    orderIds.add(item.orderId);
+    n++;
+  }
+  for (const id of orderIds) await matchOrder(id);
+  await setSetting(FLAG, { at: new Date().toISOString(), fixed: n });
+  if (n) await logActivity(null, "repair_pink_unlinks", undefined, { fixed: n });
   return n;
 }

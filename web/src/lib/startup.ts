@@ -72,7 +72,9 @@ export function startupRematch() {
       // Lần sao lưu dở dang trước khi khởi động lại: xoá cờ "đang chạy"
       const bk = await import("./backup");
       if ((await bk.getBackupSettings()).running) await bk.saveBackupSettings({ running: null });
-      const { retryEmptyPink, fixStuckPinkRevisions } = await import("./designreq");
+      const { retryEmptyPink, fixStuckPinkRevisions, repairPinkUnlinks } = await import("./designreq");
+      const ru = await repairPinkUnlinks().catch((e) => (console.error("repairPinkUnlinks", e), 0));
+      if (ru) console.log(`Đã gắn lại design Pink cho ${ru} sản phẩm bị gỡ nhầm`);
       const sp = await fixStuckPinkRevisions().catch((e) => (console.error("fixStuckPinkRevisions", e), 0));
       if (sp) console.log(`Đã tải bản sửa cho ${sp} design Pink đang kẹt ở Không đạt`);
       const rp = await retryEmptyPink().catch((e) => (console.error("retryEmptyPink", e), 0));

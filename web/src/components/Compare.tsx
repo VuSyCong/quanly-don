@@ -226,7 +226,17 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
     [entries.length],
   );
 
-  const mode = !e ? null : e.matchType === "POSSIBLE" ? "match" : e.designStatus === "CHECKING" ? "check" : e.designId ? "linked" : "none";
+  const mode = !e
+    ? null
+    : e.matchType === "POSSIBLE"
+      ? "match"
+      : e.designStatus === "CHECKING"
+        ? "check"
+        : e.designId && e.designStatus === "REJECTED"
+          ? "rejected"
+          : e.designId
+            ? "linked"
+            : "none";
 
   const act = useCallback(
     async (yes: boolean, why?: string) => {
@@ -254,7 +264,21 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
             if (r?.error) throw new Error(r.error);
             shots.clear();
           }
-          setDone((d) => ({ ...d, [e.key]: yes ? "Đã duyệt đạt" : "Đã trả lại" }));
+          // Mọi sản phẩm khác dùng cùng design này cũng xong luôn (không bắt kiểm tra / bấm lại)
+          const label = yes ? "Đã duyệt đạt" : "Đã trả lại";
+          const same = entries.filter((x) => x.designId === e.designId).map((x) => x.key);
+          setDone((d) => ({ ...d, ...Object.fromEntries(same.map((k) => [k, label])) }));
+          router.refresh();
+          setAsking(false);
+          setReason("");
+          // Nhảy tới sản phẩm kế tiếp dùng design khác
+          const next = entries.findIndex((x, i) => idx !== null && i > idx && x.designId !== e.designId && !done[x.key]);
+          if (next >= 0) {
+            setIdx(next);
+            setErr("");
+          }
+          setBusy(false);
+          return;
         } else if (mode === "linked" && !yes) {
           fd.set("orderItemId", e.key);
           await unlinkDesign(fd);
@@ -272,7 +296,7 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
       }
       setBusy(false);
     },
-    [e, busy, canAct, done, mode, router, idx, entries.length, go, shots],
+    [e, busy, canAct, done, mode, router, idx, entries, go, shots],
   );
 
   useEffect(() => {
@@ -286,13 +310,14 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
       if (ev.key === "Escape") setIdx(null);
       else if (ev.key === "ArrowRight") go(1);
       else if (ev.key === "ArrowLeft") go(-1);
-      else if (ev.key.toLowerCase() === "y") act(true);
+      // Phím Y / N chỉ dùng để xác nhận gợi ý hoặc kiểm tra design; KHÔNG bao giờ gỡ design (Bỏ ghép chỉ bấm chuột)
+      else if (ev.key.toLowerCase() === "y" && (mode === "match" || mode === "check")) act(true);
       else if (cands && /^[1-8]$/.test(ev.key) && e && cands[Number(ev.key) - 1]) setPick((p) => ({ ...p, [e.key]: cands[Number(ev.key) - 1].designId }));
-      else if (ev.key.toLowerCase() === "n") act(false);
+      else if (ev.key.toLowerCase() === "n" && (mode === "match" || mode === "check")) act(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [idx, go, act, cands, e]);
+  }, [idx, go, act, cands, e, mode]);
 
   if (!e) return null;
   const files: ViewFile[] = chosen
@@ -391,9 +416,18 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
                 Không đạt (N)
               </button>
             </>
+          ) : mode === "rejected" ? (
+            <span className="badge warn">Đã trả lại Pink, chờ sửa</span>
           ) : mode === "linked" ? (
-            <button type="button" className="btn danger" disabled={busy} onClick={() => act(false)}>
-              Bỏ ghép (N)
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(`Gỡ design "${e.designTitle ?? ""}" khỏi đơn này? Liên kết Item ID với design này cũng bị xoá.`)) act(false);
+              }}
+            >
+              Bỏ ghép…
             </button>
           ) : (
             <Link className="btn" href={`/orders/${e.orderId}`}>

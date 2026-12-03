@@ -42,15 +42,15 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         icon: "plug",
         alert: await anyConnError().catch(() => false),
       });
-      items.push({ href: "/admin/backup", match: "/admin/backup", label: "Sao lưu", icon: "database" });
+      const backupWarn = await (await import("@/lib/backup")).backupAlert().catch(() => null);
+      // Sao lưu lỗi: chỉ báo bằng chấm đỏ trên menu; chi tiết xem trong trang Sao lưu
+      items.push({ href: "/admin/backup", match: "/admin/backup", label: "Sao lưu", icon: "database", alert: !!backupWarn });
     }
   }
 
   const alerts = await loadAlerts(user);
   // Cảnh báo ổ đĩa gần đầy cho admin
   const disk = admin ? await (await import("@/lib/filecache")).diskUsage() : null;
-  // Sao lưu lỗi / lâu chưa chạy được → báo admin
-  const backupWarn = user.role === "ADMIN" ? await (await import("@/lib/backup")).backupAlert().catch(() => null) : null;
 
   return (
     <div className="shell">
@@ -64,7 +64,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             Ổ đĩa server đã dùng {disk.pct}%. Cần nâng gói Lightsail hoặc dọn bớt file, đầy ổ web sẽ ngừng chạy.
           </div>
         )}
-        {backupWarn && <div className="notice bad">{backupWarn}</div>}
         {children}
       </main>
       </div>
