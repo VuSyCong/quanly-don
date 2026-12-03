@@ -75,6 +75,8 @@ export default async function DesignDetail({ params }: { params: Promise<{ id: s
         </div>
       )}
 
+      {d.status === "CHECKING" && d.rejectReason?.startsWith("PinkDesign gửi lại") && <div className="notice warn">{d.rejectReason}</div>}
+
       {d.status === "CHECKING" && editor && (
         <section className="card">
           <h2>Kiểm tra design</h2>

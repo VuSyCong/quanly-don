@@ -1,6 +1,6 @@
 // Đi đơn sang Printify và đồng bộ trạng thái / giá vốn / tracking.
 import { ensureLocal } from "./filecache";
-import { and, desc, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or } from "drizzle-orm";
 import { db, schema } from "./db";
 import type { OrderStatus } from "@/db/schema";
 import { countryCode } from "./country";
@@ -616,7 +616,9 @@ export async function syncFulfillment(fulfillmentId: string) {
 }
 
 /** Đồng bộ tất cả đơn Printify chưa xong. */
-export async function syncAll(source: string) {
+/** skipRecentMin: bỏ qua đơn vừa cập nhật trong N phút (nút Làm mới bấm tay, để nhanh hơn). */
+export async function syncAll(source: string, opts?: { skipRecentMin?: number }) {
+  const since = opts?.skipRecentMin ? new Date(Date.now() - opts.skipRecentMin * 60_000) : null;
   const rows = await db
     .select({ id: fulfillments.id })
     .from(fulfillments)
@@ -629,6 +631,7 @@ export async function syncAll(source: string) {
           // Lần đi lại / đi thêm: theo dõi tới khi có tracking hoặc bị huỷ
           and(ne(fulfillments.kind, "ORIGINAL"), isNull(fulfillments.trackingNumber)),
         ),
+        since ? or(isNull(fulfillments.lastSyncAt), lt(fulfillments.lastSyncAt, since), isNotNull(fulfillments.error)) : undefined,
       ),
     );
   let ok = 0;

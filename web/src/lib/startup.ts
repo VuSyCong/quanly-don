@@ -69,7 +69,9 @@ export function startupRematch() {
       const gone = await (await import("./designreq")).fixGonePinkTasks().catch(() => 0);
       if (gone) console.log(`Đã chuyển ${gone} task Pink bị xoá sang "Pink đã huỷ task"`);
       // Design Pink lần trước tải lỗi (vd link thư mục Drive) → thử lại
-      const { retryEmptyPink } = await import("./designreq");
+      const { retryEmptyPink, fixStuckPinkRevisions } = await import("./designreq");
+      const sp = await fixStuckPinkRevisions().catch((e) => (console.error("fixStuckPinkRevisions", e), 0));
+      if (sp) console.log(`Đã tải bản sửa cho ${sp} design Pink đang kẹt ở Không đạt`);
       const rp = await retryEmptyPink().catch((e) => (console.error("retryEmptyPink", e), 0));
       if (rp) console.log(`Đã thử tải lại ${rp} design PinkDesign`);
       const { promoteStuckReships } = await import("./reship");

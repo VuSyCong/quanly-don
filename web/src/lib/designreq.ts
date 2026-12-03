@@ -1,5 +1,5 @@
 // Gửi yêu cầu làm design sang PinkDesign, nhận design về để fulfill kiểm tra, báo lại kết quả kiểm tra.
-import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 import { logActivity } from "./auth";
 import { publicFileUrl } from "./pubfile";
@@ -8,7 +8,9 @@ import { getPinkSettings, savePinkSettings } from "./settings";
 import { fetchDesignFromLink } from "./remote";
 import { driveFolderId, listDesignFiles, positionFromName } from "./drivefolder";
 import sharp from "sharp";
-import { removeUpload, saveDesignFile } from "./storage";
+import { removeUpload, resolveUpload, saveDesignFile } from "./storage";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { setDesignItemIds } from "./designs";
 import { matchOrder } from "./matching";
 
@@ -161,6 +163,21 @@ async function downloadAll(designId: string, links: string[]) {
   return rows;
 }
 
+/** Dấu vân tay nội dung một bộ file (để biết bản sửa có thật sự khác bản cũ không). */
+async function filesHash(paths: string[]): Promise<string | null> {
+  try {
+    const h = createHash("sha1");
+    for (const p of [...paths].sort()) {
+      const abs = resolveUpload(p);
+      if (!abs) return null;
+      h.update(createHash("sha1").update(await readFile(abs)).digest("hex"));
+    }
+    return paths.length ? h.digest("hex") : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Cập nhật từ PinkDesign (webhook hoặc đồng bộ): lưu trạng thái, phí; có file thì tạo design "Chờ kiểm tra". */
 export async function applyPinkTask(t: PinkTask) {
   if (!t?.ref_id) return;
@@ -214,10 +231,14 @@ export async function applyPinkTask(t: PinkTask) {
         await matchOrder(it.orderId);
       }
       await logActivity(null, "pink_design_received", d.id, { refId: req.refId });
-    } else if (links.join("|") !== prevLinks || existing.files.length === 0) {
-      // Bản sửa sau khi trả lại (hoặc lần trước tải lỗi): thay file, chờ kiểm tra lại
+    } else if (links.join("|") !== prevLinks || existing.files.length === 0 || (existing.status === "REJECTED" && !req.error)) {
+      // Bản sửa sau khi trả lại (hoặc lần trước tải lỗi): thay file, chờ kiểm tra lại.
+      // Design đang Không đạt mà Pink đã chuyển inreview/done = thợ đã sửa, kể cả khi ghi đè lên đúng link cũ.
+      // (Lúc trả lại web đặt task về needfix; báo Pink lỗi thì req.error có giá trị nên không bị bật lại.)
       const d = existing;
+      const oldHash = await filesHash(d.files.map((f) => f.storagePath));
       const fresh = await downloadAll(d.id, links);
+      const same = oldHash !== null && oldHash === (await filesHash(fresh.map((f) => f.storagePath)));
       for (const f of d.files) {
         await removeUpload(f.storagePath);
         await removeUpload(f.previewPath);
@@ -231,7 +252,12 @@ export async function applyPinkTask(t: PinkTask) {
         .where(eq(designRequests.id, req.id));
       const items = await db.select({ orderId: orderItems.orderId }).from(orderItems).where(eq(orderItems.designId, d.id));
       for (const it of items) await matchOrder(it.orderId);
-      await logActivity(null, "pink_design_revised", d.id, { refId: req.refId });
+      await logActivity(null, "pink_design_revised", d.id, { refId: req.refId, ...(same ? { sameFiles: true } : {}) });
+      if (same)
+        await db
+          .update(designs)
+          .set({ rejectReason: "PinkDesign gửi lại nhưng file giống hệt bản trước (có thể thợ chưa sửa)." })
+          .where(eq(designs.id, d.id));
     }
   } catch (e) {
     await db.update(designRequests).set({ error: `Tải file design lỗi: ${(e as Error).message}` }).where(eq(designRequests.id, req.id));
@@ -263,13 +289,21 @@ export async function reportReview(designId: string, approved: boolean, reason?:
 }
 
 /** Đồng bộ dự phòng (nếu lỡ webhook): hỏi trạng thái các task chưa xong. */
-export async function syncPink(source: string) {
+export async function syncPink(source: string, opts?: { skipRecentMin?: number }) {
+  const since = opts?.skipRecentMin ? new Date(Date.now() - opts.skipRecentMin * 60_000) : null;
   const s = await getPinkSettings();
   if (!s.token) return { ok: 0, fail: 0, result: "Chưa kết nối PinkDesign" };
   const rows = await db
     .select({ refId: designRequests.refId })
     .from(designRequests)
-    .where(and(isNotNull(designRequests.refId), notInArray(designRequests.status, ["done", "archived", "cancelled"])));
+    .where(
+      and(
+        isNotNull(designRequests.refId),
+        notInArray(designRequests.status, ["done", "archived", "cancelled"]),
+        // Task vừa cập nhật (webhook / lần làm mới trước) thì bỏ qua, trừ task đang lỗi
+        since ? or(isNull(designRequests.lastSyncAt), lt(designRequests.lastSyncAt, since), isNotNull(designRequests.error)) : undefined,
+      ),
+    );
   let ok = 0;
   let fail = 0;
   for (const r of rows) {
@@ -358,4 +392,32 @@ export async function fixGonePinkTasks() {
     .where(and(isNotNull(designRequests.refId), sql`${designRequests.error} ilike '%not found%'`));
   for (const r of rows) await markPinkCanceled(r.refId!);
   return rows.length;
+}
+
+
+/**
+ * Design đang Không đạt nhưng task Pink đã inreview/done (thợ sửa ghi đè lên file cũ nên trước đây web không nhận ra):
+ * hỏi lại Pink và tải bản sửa, chuyển design về Chờ kiểm tra.
+ */
+export async function fixStuckPinkRevisions() {
+  const rows = await db
+    .select({ refId: designRequests.refId })
+    .from(designRequests)
+    .innerJoin(designs, eq(designs.id, designRequests.designId))
+    .where(
+      and(
+        isNotNull(designRequests.refId),
+        isNull(designRequests.error),
+        inArray(designRequests.status, ["inreview", "done"]),
+        eq(designs.status, "REJECTED"),
+      ),
+    );
+  let n = 0;
+  for (const r of rows) {
+    try {
+      await applyPinkTask(await getTask(r.refId!));
+      n++;
+    } catch {}
+  }
+  return n;
 }

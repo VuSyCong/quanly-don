@@ -57,11 +57,11 @@ export async function syncNow(_p: SyncState): Promise<SyncState> {
   const parts: string[] = [];
   let failed = false;
   if ((s.token && s.shopId) || m.token || mz.apiKey || a2k.token) {
-    const r = await syncAll(`Làm mới bấm tay (${user.name})`);
+    const r = await syncAll(`Làm mới bấm tay (${user.name})`, { skipRecentMin: 5 });
     parts.push(`${r.ok} đơn supplier${r.fail ? ` (lỗi ${r.fail})` : ""}`);
     failed ||= r.fail > 0;
   }
-  const p = await syncPink(`PinkDesign bấm tay (${user.name})`);
+  const p = await syncPink(`PinkDesign bấm tay (${user.name})`, { skipRecentMin: 5 });
   if (p.result !== "Chưa kết nối PinkDesign") {
     parts.push(`${p.ok} yêu cầu PinkDesign${p.fail ? ` (lỗi ${p.fail})` : ""}`);
     failed ||= p.fail > 0;
