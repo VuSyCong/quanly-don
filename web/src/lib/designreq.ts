@@ -2,6 +2,7 @@
 import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 import { logActivity } from "./auth";
+import { publicFileUrl } from "./pubfile";
 import { commentTask, createTask, getTask, PinkError, setTaskStatus, type PinkTask } from "./pink";
 import { getPinkSettings, savePinkSettings } from "./settings";
 import { fetchDesignFromLink } from "./remote";
@@ -238,22 +239,26 @@ export async function applyPinkTask(t: PinkTask) {
 }
 
 /** Fulfill kiểm tra xong design đến từ PinkDesign → báo lại: Đạt = done, Không đạt = needfix + lý do. */
-export async function reportReview(designId: string, approved: boolean, reason?: string) {
+export async function reportReview(designId: string, approved: boolean, reason?: string, shots: string[] = []): Promise<boolean> {
   const req = await db.query.designRequests.findFirst({ where: and(eq(designRequests.designId, designId), isNotNull(designRequests.refId)) });
-  if (!req?.refId) return;
+  if (!req?.refId) return false;
   try {
     if (approved) {
       await setTaskStatus(req.refId, "done");
     } else {
       await setTaskStatus(req.refId, "needfix");
-      if (reason) await commentTask(req.refId, `Cần sửa: ${reason}`);
+      // Ảnh chụp chỗ lỗi gửi kèm comment (Pink hiện ảnh ngay dưới dòng lý do)
+      const atts = shots.map((p) => publicFileUrl(p, 30));
+      if (reason || atts.length) await commentTask(req.refId, `Cần sửa: ${reason ?? ""}`.trim(), atts);
     }
     await db.update(designRequests).set({ status: approved ? "done" : "needfix", error: null }).where(eq(designRequests.id, req.id));
+    return true;
   } catch (e) {
     await db
       .update(designRequests)
       .set({ error: `Báo kết quả kiểm tra sang PinkDesign lỗi: ${(e as Error).message}` })
       .where(eq(designRequests.id, req.id));
+    return false;
   }
 }
 

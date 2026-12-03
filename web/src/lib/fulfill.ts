@@ -187,6 +187,9 @@ export async function buildMangoOrder(order: FullOrder) {
     });
   }
   if (!order.address1 || !order.city || !order.postalCode) problems.push("Địa chỉ giao hàng thiếu (địa chỉ, thành phố hoặc mã bưu điện).");
+  // Mango nhận mã nước (tối đa 3 ký tự, vd US) chứ không nhận tên nước
+  const country = countryCode(order.country ?? "United States");
+  if (!country) problems.push(`Không nhận ra nước "${order.country ?? ""}".`);
   const full = (order.shipName ?? order.buyerName ?? "").trim();
   const sp = full.lastIndexOf(" ");
   const body = {
@@ -199,9 +202,9 @@ export async function buildMangoOrder(order: FullOrder) {
     city: order.city,
     state: order.state ?? "",
     zip: order.postalCode,
-    country: order.country ?? "United States",
+    country: country ?? "",
+    // Dây chuyền đã nằm trong SKU biến thể (đồng bộ theo dây chuyền của phôi); Mango không nhận production_line_id trong đơn
     facility: pt?.facility ?? undefined,
-    production_line_id: pt?.productionLineId ?? undefined,
     shipping_method: pt?.shippingMethod ?? "standard",
     seller: order.account.name,
     note: `eBay ${order.ebayOrderId}`,

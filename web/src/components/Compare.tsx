@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { confirmMatch, rejectMatch, unlinkDesign } from "@/app/(app)/orders/[id]/actions";
 import { approveDesign, rejectDesign } from "@/app/(app)/designs/actions";
+import { ShotStrip, useShots } from "@/components/ShotPaste";
 
 export type CompareEntry = {
   key: string; // orderItemId
@@ -194,6 +195,7 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
   const [done, setDone] = useState<Record<string, string>>({});
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
+  const shots = useShots();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [pick, setPick] = useState<Record<string, string>>({});
@@ -247,8 +249,10 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
           if (yes) await approveDesign(fd);
           else {
             fd.set("reason", why!);
+            shots.attach(fd);
             const r = await rejectDesign(undefined, fd);
             if (r?.error) throw new Error(r.error);
+            shots.clear();
           }
           setDone((d) => ({ ...d, [e.key]: yes ? "Đã duyệt đạt" : "Đã trả lại" }));
         } else if (mode === "linked" && !yes) {
@@ -268,7 +272,7 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
       }
       setBusy(false);
     },
-    [e, busy, canAct, done, mode, router, idx, entries.length, go],
+    [e, busy, canAct, done, mode, router, idx, entries.length, go, shots],
   );
 
   useEffect(() => {
@@ -360,9 +364,11 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
                 value={reason}
                 onChange={(x) => setReason(x.target.value)}
                 onKeyDown={(x) => x.key === "Enter" && reason.trim() && act(false, reason.trim())}
-                placeholder="Lý do không đạt, Enter để gửi"
+                placeholder={mode === "check" ? "Lý do không đạt — Ctrl+V dán ảnh, Enter gửi" : "Lý do không đạt, Enter để gửi"}
                 style={{ width: 360 }}
+                {...(mode === "check" ? shots.handlers : {})}
               />
+              {mode === "check" && <ShotStrip s={shots} />}
               <button type="button" className="btn small danger" disabled={!reason.trim() || busy} onClick={() => act(false, reason.trim())}>
                 Trả lại
               </button>

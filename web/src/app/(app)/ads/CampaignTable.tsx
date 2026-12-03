@@ -55,6 +55,26 @@ export function CampaignTable({ rows }: { rows: Camp[] }) {
       return sort.desc ? -r : r;
     });
   }, [rows, sort]);
+  // Dòng Tổng: chỉ Priority + Offsite (General đã trừ trong earnings của eBay nên chỉ để xem)
+  const total = useMemo(() => {
+    const paid = rows.filter((r) => r.type !== "GENERAL");
+    const sum = (f: (r: Camp) => number) => paid.reduce((a, r) => a + f(r), 0);
+    const budgets = paid.filter((r) => r.budget !== null);
+    return {
+      key: "total",
+      acc: "",
+      name: "",
+      type: "PRIORITY",
+      budget: budgets.length ? budgets.reduce((a, r) => a + r.budget!, 0) : null,
+      listings: null,
+      impressions: sum((r) => r.impressions),
+      clicks: sum((r) => r.clicks),
+      sold: sum((r) => r.sold),
+      sales: sum((r) => r.sales),
+      fees: sum((r) => r.fees),
+      limited: false,
+    } satisfies Camp as Camp;
+  }, [rows]);
   if (!rows.length) return <p className="muted">Chưa có số chiến dịch trong khoảng này.</p>;
   return (
     <div className="tablewrap">
@@ -87,6 +107,18 @@ export function CampaignTable({ rows }: { rows: Camp[] }) {
             </tr>
           ))}
         </tbody>
+        <tfoot>
+          <tr className="totalrow">
+            {COLS.map((c, i) => {
+              const v = c.k === "listings" ? null : c.v(total);
+              return (
+                <td key={c.k} className={c.num ? "num" : ""}>
+                  {i === 0 ? "Tổng" : i === 1 ? <span className="muted">Priority + Offsite</span> : i === 2 ? "" : v === null ? "—" : typeof v === "number" && c.fmt ? c.fmt(v) : String(v)}
+                </td>
+              );
+            })}
+          </tr>
+        </tfoot>
       </table>
     </div>
   );

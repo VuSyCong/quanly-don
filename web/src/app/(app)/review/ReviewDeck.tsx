@@ -6,6 +6,7 @@ import Link from "next/link";
 import { CompareView } from "@/components/Compare";
 import { confirmMatch, rejectMatchGroup } from "../orders/[id]/actions";
 import { approveDesign, rejectDesign } from "../designs/actions";
+import { ShotStrip, useShots } from "@/components/ShotPaste";
 
 export type Card = {
   key: string;
@@ -38,6 +39,7 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
   const [reason, setReason] = useState("");
   const [err, setErr] = useState("");
   const reasonRef = useRef<HTMLTextAreaElement>(null);
+  const shots = useShots();
   const card = cards[i];
   const [pick, setPick] = useState<Record<string, string>>({});
   const cands = card?.candidates && card.candidates.length > 1 ? card.candidates : null;
@@ -80,6 +82,7 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
           if (r === "yes") await approveDesign(fd);
           else {
             fd.set("reason", why!);
+            shots.attach(fd);
             const res = await rejectDesign(undefined, fd);
             if (res?.error) {
               setErr(res.error);
@@ -89,13 +92,14 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
           }
         }
         setDone((d) => ({ ...d, [card.key]: r }));
+        shots.clear();
         next();
       } catch (e) {
         setErr((e as Error).message);
       }
       setBusy(false);
     },
-    [card, busy, next, chosen],
+    [card, busy, next, chosen, shots],
   );
 
   useEffect(() => {
@@ -213,9 +217,11 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
                   }
                   if (e.key === "Escape") setAsking(false);
                 }}
-                placeholder="Lý do không đạt — Enter để gửi, Esc để huỷ"
+                placeholder={mode === "design" ? "Lý do không đạt — Ctrl+V dán ảnh, Enter gửi, Esc huỷ" : "Lý do không đạt — Enter để gửi, Esc để huỷ"}
                 style={{ width: 380, height: 36 }}
+                {...(mode === "design" ? shots.handlers : {})}
               />
+              {mode === "design" && <ShotStrip s={shots} />}
               <button className="btn small danger" disabled={busy || !reason.trim()} onClick={() => act("no", reason.trim())}>
                 Trả lại
               </button>

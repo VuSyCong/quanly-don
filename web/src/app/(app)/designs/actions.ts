@@ -12,6 +12,7 @@ import { matchOrder, rematchOpenOrders } from "@/lib/matching";
 import { UPLOAD_DIR, removeUpload } from "@/lib/storage";
 import { reportReview } from "@/lib/designreq";
 import { setSetting } from "@/lib/settings";
+import { saveReviewShots } from "@/lib/reviewshots";
 
 const { designs, designFiles, orderItems } = schema;
 
@@ -87,11 +88,12 @@ export async function rejectDesign(_prev: { error?: string; ok?: string } | unde
     .set({ status: "REJECTED", checkedBy: user.id, checkedAt: new Date(), rejectReason: reason.slice(0, 1000) })
     .where(eq(designs.id, id));
   await recalcOrdersOf(id);
-  await reportReview(id, false, reason);
-  await logActivity(user.id, "design_reject", id, { reason });
+  const shots = await saveReviewShots(id, formData);
+  const sent = await reportReview(id, false, reason, shots);
+  await logActivity(user.id, "design_reject", id, { reason, ...(shots.length ? { shots } : {}) });
   revalidatePath(`/designs/${id}`);
   revalidatePath("/designs");
-  return { ok: "Đã trả lại design." };
+  return { ok: shots.length && sent ? `Đã trả lại design, gửi kèm ${shots.length} ảnh cho PinkDesign.` : "Đã trả lại design." };
 }
 
 /** Sửa xong, gửi kiểm tra lại. */
