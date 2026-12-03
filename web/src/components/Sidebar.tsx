@@ -42,6 +42,7 @@ const ICONS = {
   box: <path {...P} d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8" />,
   brush: <path {...P} d="M14 4l6 6-8 8H6v-6zM4 20h4" />,
   megaphone: <path {...P} d="M3 10v4h3l7 5V5L6 10zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" />,
+  database: <path {...P} d="M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />,
   logout: <path {...P} d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l4-4-4-4M14 12H4" />,
   pin: <path {...P} d="M15 5l-7 7 7 7" />,
   unpin: <path {...P} d="M9 5l7 7-7 7" />,

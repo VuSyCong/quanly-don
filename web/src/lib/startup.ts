@@ -69,6 +69,9 @@ export function startupRematch() {
       const gone = await (await import("./designreq")).fixGonePinkTasks().catch(() => 0);
       if (gone) console.log(`Đã chuyển ${gone} task Pink bị xoá sang "Pink đã huỷ task"`);
       // Design Pink lần trước tải lỗi (vd link thư mục Drive) → thử lại
+      // Lần sao lưu dở dang trước khi khởi động lại: xoá cờ "đang chạy"
+      const bk = await import("./backup");
+      if ((await bk.getBackupSettings()).running) await bk.saveBackupSettings({ running: null });
       const { retryEmptyPink, fixStuckPinkRevisions } = await import("./designreq");
       const sp = await fixStuckPinkRevisions().catch((e) => (console.error("fixStuckPinkRevisions", e), 0));
       if (sp) console.log(`Đã tải bản sửa cho ${sp} design Pink đang kẹt ở Không đạt`);
@@ -97,6 +100,14 @@ export function startupRematch() {
       if (n) console.log(`Đã place ${n} đơn A2K`);
     } catch (e) {
       console.error("Place đơn A2K lỗi:", e);
+    }
+    // Sao lưu tự động mỗi ngày vào giờ đã đặt
+    try {
+      const { getBackupSettings, backupConfigured, kickBackup, BACKUP_DEFAULT_TIME } = await import("./backup");
+      const b = await getBackupSettings();
+      if (backupConfigured(b) && slot === (b.time ?? BACKUP_DEFAULT_TIME)) kickBackup(`Tự động ${slot}`);
+    } catch (e) {
+      console.error("Sao lưu tự động lỗi:", e);
     }
     try {
       const { getPrintifySettings } = await import("./settings");
