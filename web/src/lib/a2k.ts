@@ -119,3 +119,64 @@ export const A2K_STATUS_LABEL: Record<string, string> = {
   Cancelled: "Đã huỷ",
   Canceled: "Đã huỷ",
 };
+
+// ── Danh mục phụ: phương thức ship, khổ in (cache 6 giờ) ──
+const catCache = new Map<string, { at: number; list: string[] }>();
+
+/** Đọc danh sách chuỗi từ API danh mục (mảng chuỗi hoặc mảng đối tượng có name / value / code / title). */
+function names(j: unknown): string[] {
+  const rows = unwrap<unknown>(j);
+  const list = Array.isArray(rows) ? rows : ((rows as { items?: unknown[] })?.items ?? []);
+  const out: string[] = [];
+  for (const r of list) {
+    if (typeof r === "string") out.push(r);
+    else if (r && typeof r === "object") {
+      const o = r as Record<string, unknown>;
+      const v = [o.name, o.value, o.code, o.title, o.print_size, o.shipping_method].find((x) => typeof x === "string" && x.trim());
+      if (typeof v === "string") out.push(v.trim());
+    }
+  }
+  return [...new Set(out)];
+}
+
+async function catalog(path: string): Promise<string[]> {
+  const c = catCache.get(path);
+  if (c && Date.now() - c.at < 6 * 3600_000) return c.list;
+  try {
+    const list = names(await a2kFetch<unknown>(path));
+    if (list.length) catCache.set(path, { at: Date.now(), list });
+    return list;
+  } catch {
+    return c?.list ?? [];
+  }
+}
+
+export const a2kShippingMethods = () => catalog("/api/v4/shipping-methods");
+export const a2kPrintSizes = () => catalog("/api/v4/print-sizes");
+
+/** Phương thức ship: theo phôi; không có thì lấy "Standard" (hoặc cái đầu tiên A2K có). */
+export async function pickShippingMethod(preferred?: string | null) {
+  if (preferred?.trim()) return preferred.trim();
+  const list = await a2kShippingMethods();
+  return list.find((m) => /standard/i.test(m)) ?? list[0] ?? "Standard";
+}
+
+/**
+ * Khổ in A2K (inch, dạng "14x16") từ khổ in px của phôi ở 300 DPI.
+ * Chọn khổ A2K có sẵn gần nhất (ưu tiên khớp tỉ lệ rồi tới diện tích); không đọc được danh sách thì dùng số tính ra.
+ */
+export async function pickPrintSize(px: { w: number; h: number } | null): Promise<string> {
+  const w = px ? px.w / 300 : 14;
+  const h = px ? px.h / 300 : 16;
+  const want = `${Math.round(w)}x${Math.round(h)}`;
+  const list = await a2kPrintSizes();
+  if (!list.length || list.includes(want)) return want;
+  const parse = (s: string) => {
+    const m = s.match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i);
+    return m ? { s, w: Number(m[1]), h: Number(m[2]) } : null;
+  };
+  const opts = list.map(parse).filter((x): x is { s: string; w: number; h: number } => !!x);
+  if (!opts.length) return want;
+  const score = (o: { w: number; h: number }) => Math.abs(Math.log(o.w / o.h / (w / h))) * 4 + Math.abs(Math.log((o.w * o.h) / (w * h)));
+  return opts.sort((a, b) => score(a) - score(b))[0].s;
+}

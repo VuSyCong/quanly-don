@@ -4,13 +4,13 @@ import { db, schema } from "./db";
 import type { OrderStatus } from "@/db/schema";
 import { ensureLocal } from "./filecache";
 import { publicFileUrl } from "./pubfile";
-import { fitToPrintSize } from "./printcanvas";
+import { fitToPrintSize, printSizeOf } from "./printcanvas";
 import { countryCode } from "./country";
 import { resolveVariant } from "./products";
 import { logActivity } from "./auth";
 import { getA2kSettings } from "./settings";
 import { MERCHIZE_IDENTIFIER, MerchizeError, cancelMerchize, importOrder, orderDetail, orderTracking, pickTracking } from "./merchize";
-import { A2kError, createSingle, deleteA2kOrder, getA2kOrder, placeOrder } from "./a2k";
+import { A2kError, createSingle, deleteA2kOrder, getA2kOrder, pickPrintSize, pickShippingMethod, placeOrder } from "./a2k";
 import type { FullOrder, SubmitResult } from "./fulfill";
 
 const { orders, fulfillments } = schema;
@@ -242,10 +242,13 @@ export async function buildA2kOrder(order: FullOrder) {
   const problems: string[] = [];
   const lines = await linesOf(order, problems);
   let pt: FullOrder["items"][number]["productType"] = null;
-  const items = lines.map(({ it, sku, files }) => {
+  const items = [];
+  for (const { it, sku, files } of lines) {
     pt ??= it.productType;
     const tech = (it.productType?.config as { printTech?: string } | null)?.printTech || "DTG Print";
-    return {
+    // A2K bắt buộc khổ in (inch) cho mặt nào có design; tính từ khổ in px của phôi ở 300 DPI
+    const size = files.FRONT || files.BACK ? await pickPrintSize(printSizeOf(it.productType)) : null;
+    items.push({
       sku,
       quantity: it.quantity,
       front_url: files.FRONT ?? "",
@@ -258,8 +261,10 @@ export async function buildA2kOrder(order: FullOrder) {
       mockup_right_sleeve: "",
       note: "",
       print_tech: tech,
-    };
-  });
+      ...(files.FRONT && size ? { print_size_front: size } : {}),
+      ...(files.BACK && size ? { print_size_back: size } : {}),
+    });
+  }
   const n = splitName(order);
   const p = pt as FullOrder["items"][number]["productType"];
   const body = {
@@ -275,7 +280,7 @@ export async function buildA2kOrder(order: FullOrder) {
     CountryCode: countryCode(order.country) ?? "",
     order_source: "eBay",
     seller: order.account.name,
-    ...(p?.shippingMethod ? { shipping_method: p.shippingMethod } : {}),
+    shipping_method: await pickShippingMethod(p?.shippingMethod),
     items,
   };
   return { problems, body };
