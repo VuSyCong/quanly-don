@@ -6,7 +6,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { and, asc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "./db";
-import { UPLOAD_DIR, fileUrl, resolveUpload } from "./storage";
+import { POSITIONS, UPLOAD_DIR, fileUrl, resolveUpload } from "./storage";
 import { LinkError, fetchDesignFromLink } from "./remote";
 
 const { designFiles, orderItems, orders } = schema;
@@ -210,3 +210,13 @@ export async function cacheUsage() {
 
 export const fmtBytes = (b: number) =>
   b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)}GB` : b >= 1024 ** 2 ? `${Math.round(b / 1024 ** 2)}MB` : `${Math.round(b / 1024)}KB`;
+
+
+const SIDE_ORDER = ["FRONT", "BACK", "SLEEVE_L", "SLEEVE_R", "OTHER"];
+/** Các mặt của design cho khung so sánh: trước, sau, tay áo… (đúng thứ tự, có nhãn). */
+export function designSides(files: FileRow[] | undefined | null) {
+  if (!files?.length) return undefined;
+  return [...files]
+    .sort((a, b) => SIDE_ORDER.indexOf(a.position) - SIDE_ORDER.indexOf(b.position))
+    .map((f) => ({ label: POSITIONS[f.position] ?? f.position, preview: f.previewPath ? fileUrl(f.previewPath) : null, full: originalUrl(f) }));
+}

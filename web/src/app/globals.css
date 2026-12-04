@@ -553,3 +553,6 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; line-height: 
 .conntabs a.on { color: inherit; border-bottom-color: var(--accent, #3b5bdb); }
 .conntabs .cdot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .cdot.ok { background: #1d9e75; } .cdot.none { background: #b4b2a9; } .cdot.error { background: #e24b4a; }
+.chartwrap .legend .legbtn { display: inline-flex; align-items: center; gap: 0; background: none; border: 0; padding: 2px 4px; font: inherit; color: inherit; cursor: pointer; border-radius: 6px; }
+.chartwrap .legend .legbtn:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); }
+.chartwrap .legend .legbtn.off { opacity: 0.45; text-decoration: line-through; }

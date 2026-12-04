@@ -19,6 +19,8 @@ export type CompareEntry = {
   designPreview: string | null;
   designFull: string | null;
   designStatus: string | null;
+  // Đủ các mặt của design (trước, sau, tay áo); không có thì chỉ dùng designFull (mặt trước)
+  designFiles?: ViewFile[];
   matchType: string;
   matchScore: number | null;
   matchImageScore?: number | null;
@@ -94,6 +96,20 @@ export function CompareView(props: {
     setFileIdx(0);
   }, [props.resetKey]);
 
+  // Phím 1–4 đổi mặt design (trước / sau / tay áo) khi design có nhiều mặt
+  const nFiles = props.files.length;
+  useEffect(() => {
+    if (nFiles < 2) return;
+    const onKey = (ev: KeyboardEvent) => {
+      const tag = (ev.target as HTMLElement)?.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT") return;
+      const k = Number(ev.key);
+      if (k >= 1 && k <= nFiles) setFileIdx(k - 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [nFiles]);
+
   const f = props.files[fileIdx] ?? props.files[0];
   const designSrc = f ? (loaded[f.full] ? f.full : f.preview) : null;
   const big = bigEbayImage(props.ebayImage);
@@ -135,9 +151,14 @@ export function CompareView(props: {
         <div className="cmppane">
           <div className="cmphead">
             {props.designTitle ? <>Design {props.designTitle}</> : "Chưa có design"}
+            {props.files.length > 1 && (
+              <span className="badge blue-soft" title="Design có nhiều mặt: bấm từng thẻ hoặc phím 1, 2… để xem">
+                {props.files.length} mặt
+              </span>
+            )}
             {props.files.length > 1 &&
               props.files.map((x, i) => (
-                <button key={x.full} type="button" className={i === fileIdx ? "on" : ""} onClick={() => setFileIdx(i)}>
+                <button key={x.full} type="button" className={i === fileIdx ? "on" : ""} onClick={() => setFileIdx(i)} title={`Phím ${i + 1}`}>
                   {x.label}
                 </button>
               ))}
@@ -324,9 +345,11 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
     ? chosen.full
       ? [{ label: "Mặt trước", preview: chosen.preview, full: chosen.full }]
       : []
-    : e.designFull
-      ? [{ label: "Mặt trước", preview: e.designPreview, full: e.designFull }]
-      : [];
+    : e.designFiles?.length
+      ? e.designFiles
+      : e.designFull
+        ? [{ label: "Mặt trước", preview: e.designPreview, full: e.designFull }]
+        : [];
 
   return (
     <CompareView

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { SupplierBadge } from "@/components/SupplierBadge";
-import { originalUrl } from "@/lib/filecache";
+import { designSides, originalUrl } from "@/lib/filecache";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -58,6 +58,7 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
       designTitle: it.design ? `#${it.design.code} ${it.design.title}` : null,
       designPreview: df?.previewPath ? fileUrl(df.previewPath) : null,
       designFull: df ? originalUrl(df) : null,
+        designFiles: designSides(it.design?.files),
       designStatus: it.design?.status ?? null,
       matchType: it.matchType,
       matchScore: it.matchScore,
