@@ -76,7 +76,7 @@ async function countAgg(f: Filter) {
 /** Nhãn tăng giảm ngắn cho điện thoại: "Mới", "▲ 12%", "▼ 5%". */
 function DeltaPill({ cur, prev, costUp = false }: { cur: number; prev: number; costUp?: boolean }) {
   if (!prev && !cur) return null;
-  if (!prev) return <span className="dpill up">Mới</span>;
+  if (!prev) return null; // kỳ trước chưa có số liệu: không so sánh
   const d = ((cur - prev) / Math.abs(prev)) * 100;
   if (Math.abs(d) < 0.5) return <span className="dpill flat">= kỳ trước</span>;
   const better = costUp ? d < 0 : d > 0;
@@ -89,7 +89,7 @@ function DeltaPill({ cur, prev, costUp = false }: { cur: number; prev: number; c
 
 function Delta({ cur, prev, label, costUp = false }: { cur: number; prev: number; label: string; costUp?: boolean }) {
   if (!prev && !cur) return <div className="delta flat">— so với {label}</div>;
-  if (!prev) return <div className={`delta ${costUp ? "down" : "up"}`}>▲ Mới so với {label}</div>;
+  if (!prev) return null; // kỳ trước chưa có số liệu: không so sánh
   const d = ((cur - prev) / Math.abs(prev)) * 100;
   if (Math.abs(d) < 0.05) return <div className="delta flat">= {label}</div>;
   const better = costUp ? d < 0 : d > 0;

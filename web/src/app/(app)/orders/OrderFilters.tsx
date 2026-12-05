@@ -63,7 +63,7 @@ export function OrderFilters({ base, values, accounts, total }: { base: Record<s
   })();
 
   return (
-    <div className={`ofilters${open ? " open" : ""}`}>
+    <div className={`ofilters orderfilt${open ? " open" : ""}`}>
       <button type="button" className="btn secondary mfilterbtn" aria-expanded={open} onClick={() => setOpen(!open)}>
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 6h16M7 12h10M10 18h4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
