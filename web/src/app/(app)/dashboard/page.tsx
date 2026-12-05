@@ -4,6 +4,8 @@ import { requireUser, isAdminLike } from "@/lib/auth";
 import { designCostRows, nonUsdCount, orderCountRows, presetRange, previousRange, reshipCostRows, revenueRows, type Filter } from "@/lib/revenue";
 import { DailyChart } from "./DailyChart";
 import { MobileTodo } from "@/components/MobileTodo";
+import { MobileChart } from "./MobileChart";
+import { RangePill } from "./RangePill";
 import { OrdersChart } from "./OrdersChart";
 import { DashFilters } from "./DashFilters";
 import { adsRows, sumAds } from "@/lib/ads";
@@ -71,6 +73,20 @@ async function countAgg(f: Filter) {
 }
 
 /** Dòng tăng trưởng nhỏ dưới mỗi ô: ▲/▼ % so với kỳ trước. costUp = chỉ số chi phí (tăng là xấu). */
+/** Nhãn tăng giảm ngắn cho điện thoại: "Mới", "▲ 12%", "▼ 5%". */
+function DeltaPill({ cur, prev, costUp = false }: { cur: number; prev: number; costUp?: boolean }) {
+  if (!prev && !cur) return null;
+  if (!prev) return <span className="dpill up">Mới</span>;
+  const d = ((cur - prev) / Math.abs(prev)) * 100;
+  if (Math.abs(d) < 0.5) return <span className="dpill flat">= kỳ trước</span>;
+  const better = costUp ? d < 0 : d > 0;
+  return (
+    <span className={`dpill ${better ? "up" : "down"}`}>
+      {d > 0 ? "▲" : "▼"} {Math.abs(d) >= 100 ? Math.round(Math.abs(d)) : Math.abs(d).toFixed(0)}%
+    </span>
+  );
+}
+
 function Delta({ cur, prev, label, costUp = false }: { cur: number; prev: number; label: string; costUp?: boolean }) {
   if (!prev && !cur) return <div className="delta flat">— so với {label}</div>;
   if (!prev) return <div className={`delta ${costUp ? "down" : "up"}`}>▲ Mới so với {label}</div>;
@@ -237,6 +253,37 @@ export default async function DashboardPage({
           <td className="num">{pct(profit(a), a.earnings)}</td>
         </tr>
       ));
+  // Điện thoại: danh sách gọn thay bảng; chạm dòng xem chi tiết; 5 dòng đầu, còn lại trong "Xem tất cả"
+  const mobileList = (title: string, m: Map<string, Agg>, label: (k: string) => string) => {
+    const list = [...m.entries()].sort((a, b) => b[1].earnings - a[1].earnings);
+    const row = ([k, a]: [string, Agg]) => (
+      <details key={k} className="mrow">
+        <summary>
+          <span>
+            {label(k)} <span className="muted">· {a.orders - a.cancelled} đơn</span>
+          </span>
+          <b>{a.earnings ? usd(a.earnings) : "—"}</b>
+        </summary>
+        <div className="mmore">
+          Lợi nhuận <b className={profit(a) < 0 ? "neg" : ""}>{usd(profit(a))}</b> ({pct(profit(a), a.earnings)}) · Giá vốn {usd(a.supplier)} · Design {usd(a.design)}
+          {a.reship ? ` · Đi lại ${usd(a.reship)}` : ""}
+          {a.ads ? ` · Ads ${usd(a.ads)}` : ""}
+        </div>
+      </details>
+    );
+    return (
+      <section className="mobonly mbox">
+        <div className="mboxhead">{title}</div>
+        {list.slice(0, 5).map(row)}
+        {list.length > 5 && (
+          <details className="mall">
+            <summary>Xem tất cả {list.length}</summary>
+            {list.slice(5).map(row)}
+          </details>
+        )}
+      </section>
+    );
+  };
   const head = (first: string) => (
     <thead>
       <tr>
@@ -257,14 +304,67 @@ export default async function DashboardPage({
 
   return (
     <>
-      <header>
+      <header className="dashhead">
         <h1>Doanh thu</h1>
-        <p className="muted">{rangeText}, chỉ tính đơn USD.</p>
+        <RangePill text={`${r.from.slice(8)}/${r.from.slice(5, 7)} – ${r.to.slice(8)}/${r.to.slice(5, 7)} · ${dayList.length} ngày`} />
+        <p className="muted deskonly">{rangeText}, chỉ tính đơn USD.</p>
       </header>
-      <MobileTodo user={user} />
-      {filters}
+      <div className="dashfilt">{filters}</div>
 
-      <div className="kpis">
+      {/* Điện thoại: thẻ lợi nhuận + danh sách chi phí */}
+      <section className="mobonly mrev">
+        <div className={`mhero${p < 0 ? " neg" : ""}`}>
+          <div className="mhlbl">Lợi nhuận tạm tính</div>
+          <div className="mhval">{usd(p)}</div>
+          <div className="mhsub">
+            Biên {pct(p, total.earnings)} <DeltaPill cur={p} prev={profit(o)} />
+          </div>
+          <div className="mhgrid">
+            <div>
+              <span>Doanh thu</span>
+              <b>{usd(total.earnings)}</b>
+              <DeltaPill cur={total.earnings} prev={o.earnings} />
+            </div>
+            <div>
+              <span>Số đơn</span>
+              <b>{total.orders - total.cancelled}</b>
+              <DeltaPill cur={total.orders - total.cancelled} prev={o.orders - o.cancelled} />
+            </div>
+          </div>
+        </div>
+        <div className="mbox">
+          <div className="mboxhead">Chi phí</div>
+          <div className="mrow">
+            <span>Giá vốn supplier</span>
+            <b>{usd(total.supplier)}</b>
+          </div>
+          <details className="mrow">
+            <summary>
+              <span>Phí quảng cáo</span>
+              <b>{total.ads ? usd(total.ads) : "—"}</b>
+            </summary>
+            <div className="mmore">
+              {cur.adsSum.fee ? `Priority ${usd(cur.adsSum.priority)} · Offsite ${usd(cur.adsSum.offsite)} · ROAS ${roasOf(total)}` : "Chưa có số ads trong khoảng này"}
+            </div>
+          </details>
+          <div className="mrow">
+            <span>Đi lại / đi thêm</span>
+            <b>{usd(total.reship)}</b>
+          </div>
+          <div className="mrow">
+            <span>Phí design</span>
+            <b>{usd(total.design)}</b>
+          </div>
+          <div className="mrow total">
+            <span>Tổng chi phí</span>
+            <b>{usd(total.supplier + total.ads + total.reship + total.design)}</b>
+          </div>
+        </div>
+        {total.noCost > 0 && <div className="mnote">{total.noCost} đơn chưa có giá vốn nên lợi nhuận đang tạm cao hơn thực tế.</div>}
+      </section>
+      <MobileTodo user={user} limit={3} />
+
+      <div className="kpis deskonly">
         <div className="kpi">
           <div className="lbl">Đơn</div>
           <div className="val">{total.orders - total.cancelled}</div>
@@ -316,21 +416,27 @@ export default async function DashboardPage({
       </div>
 
       {total.noCost > 0 && (
-        <div className="notice">
+        <div className="notice deskonly">
           {total.noCost} đơn chưa đi đơn / chưa có giá vốn từ supplier nên lợi nhuận đang tính cao hơn thực tế. Giá vốn cập nhật khi đồng bộ supplier.
         </div>
       )}
       {nonUsd > 0 && <div className="notice">{nonUsd} đơn không phải USD không được tính.</div>}
 
-      {ordersChart}
+      <div className="deskonly">{ordersChart}</div>
 
-      <section className="card">
+      <section className="card deskonly">
         <h2 style={{ marginTop: 0 }}>Doanh thu theo ngày</h2>
         <DailyChart days={days} />
       </section>
+      <section className="mobonly mbox">
+        <MobileChart days={days} />
+      </section>
+
+      {bySeller.size > 0 && mobileList("Theo seller", bySeller, (k) => sellerName.get(k) ?? "Design thư viện")}
+      {byAcc.size > 0 && mobileList("Theo acc", byAcc, (k) => accName.get(k) ?? "Design thư viện")}
 
       {bySeller.size > 0 && (
-        <section className="card">
+        <section className="card deskonly">
           <h2 style={{ marginTop: 0 }}>Theo seller</h2>
           <table className="table">
             {head("Seller")}
@@ -339,7 +445,7 @@ export default async function DashboardPage({
         </section>
       )}
 
-      <section className="card">
+      <section className="card deskonly">
         <h2 style={{ marginTop: 0 }}>Theo acc</h2>
         {byAcc.size ? (
           <table className="table">
@@ -350,7 +456,7 @@ export default async function DashboardPage({
           <p className="muted">Chưa có đơn trong khoảng này.</p>
         )}
       </section>
-      <p className="muted">
+      <p className="muted deskonly">
         Doanh thu = Order earnings eBay (đã trừ phí eBay và phí ads General). Phí ads = Priority + Offsite tiện ích gửi từ trang Advertising. Giá vốn = sản xuất + ship + thuế supplier báo. Phí design = phí cố định mỗi yêu cầu PinkDesign (đặt ở trang Kết nối
         PinkDesign), tính theo ngày gửi yêu cầu. Chi phí đi lại tính theo ngày tạo đơn đi lại. Phí quảng cáo sẽ thêm khi có dữ liệu. Ô tăng trưởng so với {prev.label} (
         {prev.from.split("-").reverse().join("/")} – {prev.to.split("-").reverse().join("/")}).

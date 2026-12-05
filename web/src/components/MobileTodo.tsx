@@ -3,8 +3,9 @@ import type { Role } from "@/db/schema";
 import { loadAlerts } from "@/lib/alerts";
 
 /** "Cần xử lý" trên Tổng quan (chỉ hiện trên điện thoại). */
-export async function MobileTodo({ user }: { user: { id: string; role: Role } }) {
-  const alerts = (await loadAlerts(user)).slice(0, 5);
+export async function MobileTodo({ user, limit = 5 }: { user: { id: string; role: Role }; limit?: number }) {
+  const all = await loadAlerts(user);
+  const alerts = all.slice(0, limit);
   if (!alerts.length) return null;
   return (
     <section className="mobonly mtodowrap" aria-label="Cần xử lý">
@@ -19,6 +20,11 @@ export async function MobileTodo({ user }: { user: { id: string; role: Role } })
             </svg>
           </Link>
         ))}
+        {all.length > limit && (
+          <Link href="/alerts" className="mtodoitem more">
+            <span>Xem thêm {all.length - limit} việc</span>
+          </Link>
+        )}
       </div>
     </section>
   );

@@ -264,12 +264,16 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   };
   // Gộp trạng thái đơn + nguồn design thành 1 nhãn (solid = tô đặc, dùng ở chế độ Thẻ)
   const statusBadge = (o: (typeof rows)[number], solid = false) => {
-    const b = (tone: string, text: string) => <span className={`badge ${tone}${solid ? " solid" : ""}`}>{text}</span>;
+    const b = (tone: string, text: string, title?: string) => (
+      <span className={`badge ${tone}${solid ? " solid" : ""}`} title={title}>
+        {text}
+      </span>
+    );
     const reqs = o.items.map((it) => it.designRequest).filter((r) => r && r.status !== "cancelled" && r.status !== "archived");
     if (reqs.length && ["NO_DESIGN", "DESIGNING", "CHECKING"].includes(o.status)) {
       const err = reqs.some((r) => r!.error);
       const rs = reqs[0]!.status ?? "new";
-      if (err) return b("bad", "Pink · lỗi");
+      if (err) return b("bad", "Pink · lỗi", reqs.find((r) => r!.error)!.error ?? undefined);
       if (o.status === "CHECKING" || rs === "inreview") return b("warn", "Pink · chờ kiểm tra");
       if (rs === "needfix") return b("blue", "Pink đang sửa");
       return b("blue", "Pink đang làm");

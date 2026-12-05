@@ -188,6 +188,10 @@ export async function applyPinkTask(t: PinkTask) {
     .update(designRequests)
     .set({
       status: t.task_status ?? req.status,
+      // Nhận tin từ Pink thành công → lỗi cũ (mạng, báo kết quả, tải file lần trước) không còn ý nghĩa.
+      // Nếu lần này tải file lỗi thì bên dưới sẽ ghi lỗi mới.
+      // Riêng lỗi "báo kết quả kiểm tra" (Pink chưa nhận được Không đạt) thì giữ tới khi task done, để design không tự bật về Chờ kiểm tra.
+      error: req.error?.startsWith("Báo kết quả kiểm tra") && t.task_status !== "done" ? req.error : null,
       taskId: t.task_id ?? req.taskId,
       amount: amount !== undefined && amount !== null && amount !== "" ? Number(amount).toFixed(2) : req.amount,
       lastSyncAt: new Date(),
@@ -461,4 +465,23 @@ export async function repairPinkUnlinks(): Promise<number> {
   await setSetting(FLAG, { at: new Date().toISOString(), fixed: n });
   if (n) await logActivity(null, "repair_pink_unlinks", undefined, { fixed: n });
   return n;
+}
+
+
+/** Dọn lỗi cũ kẹt lại: task Pink đã done / inreview và design đã tải về đủ file thì xoá dòng lỗi. */
+export async function clearStalePinkErrors(): Promise<number> {
+  const rows = await db
+    .select({ id: designRequests.id })
+    .from(designRequests)
+    .innerJoin(designs, eq(designs.id, designRequests.designId))
+    .where(
+      and(
+        isNotNull(designRequests.error),
+        or(eq(designRequests.status, "done"), and(eq(designRequests.status, "inreview"), sql`${designRequests.error} not like 'Báo kết quả kiểm tra%'`)),
+        sql`exists (select 1 from design_files f where f.design_id = ${designs.id})`,
+      ),
+    );
+  if (!rows.length) return 0;
+  await db.update(designRequests).set({ error: null }).where(inArray(designRequests.id, rows.map((r) => r.id)));
+  return rows.length;
 }

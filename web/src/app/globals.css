@@ -644,3 +644,56 @@ a, button, .btn, label, summary { touch-action: manipulation; }
   .ofilters:not(.open) .ofield:not(.search) { display: none; }
   .ofilters .ofrow { gap: 10px; }
 }
+
+/* Doanh thu trên điện thoại */
+.rangepill { display: none; }
+@media (max-width: 760px) {
+  .deskonly { display: none !important; }
+  .dashhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .dashhead h1 { margin: 0; }
+  .rangepill { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--input-line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; }
+  .rangepill.on { border-color: var(--accent); color: var(--accent); }
+  html:not(.dash-filters-open) .dashfilt { display: none; }
+  .dashfilt { margin: 10px 0; }
+  .mrev { display: flex !important; flex-direction: column; gap: 10px; margin: 12px 0; }
+  .mhero { background: var(--good-bg, #e7f6ee); color: var(--good, #0f7a45); border-radius: 16px; padding: 14px; }
+  .mhero.neg { background: var(--bad-bg); color: var(--bad); }
+  .mhlbl { font-size: 13px; font-weight: 600; }
+  .mhval { font-size: 30px; font-weight: 800; letter-spacing: -.01em; line-height: 1.15; margin: 2px 0; font-variant-numeric: tabular-nums; }
+  .mhsub { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .mhgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .mhgrid > div { background: var(--surface); color: var(--ink); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .mhgrid span:first-child { font-size: 12px; color: var(--muted); }
+  .mhgrid b { font-size: 17px; font-variant-numeric: tabular-nums; }
+  .mhgrid .dpill { align-self: flex-start; }
+  .dpill { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: var(--surface); }
+  .dpill.up { color: var(--good, #0f7a45); }
+  .dpill.down { color: var(--bad); }
+  .dpill.flat { color: var(--muted); }
+  .mhgrid .dpill { background: var(--subtle); }
+  .mbox { display: block !important; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; margin: 0 0 12px; }
+  .mrev .mbox { margin: 0; }
+  .mboxhead { font-weight: 700; padding: 10px 0 4px; }
+  .mrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  details.mrow { display: block; }
+  details.mrow summary { color: var(--ink); font-weight: 400; font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; list-style: none; cursor: pointer; }
+  details.mrow summary::-webkit-details-marker { display: none; }
+  details.mrow summary b { color: var(--ink); }
+  details.mrow summary b::after { content: " ›"; color: var(--muted); font-weight: 400; }
+  details.mrow[open] summary b::after { content: " ⌄"; }
+  .mrow b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mrow:last-child, .mbox > details.mrow:last-of-type { border-bottom: 0; }
+  .mrow.total { color: var(--muted); }
+  .mrow.total b { color: var(--ink); }
+  .mmore { font-size: 13px; color: var(--muted); padding: 0 0 10px; line-height: 1.5; }
+  .mall > summary { text-align: center; color: var(--accent); padding: 10px 0; list-style: none; cursor: pointer; font-weight: 600; font-size: 14px; }
+  .mall > summary::-webkit-details-marker { display: none; }
+  .mall[open] > summary { display: none; }
+  .mnote { font-size: 12.5px; color: var(--muted); padding: 0 4px; }
+  .mtodoitem.more { justify-content: center; color: var(--accent); font-weight: 600; min-height: 44px; }
+  .mchart { padding: 10px 0; }
+  .mseg { display: flex; background: var(--subtle); border-radius: 10px; padding: 3px; gap: 3px; }
+  .mseg button { flex: 1; height: 34px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .mseg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .mchartsel { font-size: 14px; margin: 10px 2px 4px; min-height: 20px; }
+}
