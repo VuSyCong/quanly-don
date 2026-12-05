@@ -3,6 +3,7 @@ import { db, schema } from "@/lib/db";
 import { requireUser, isAdminLike } from "@/lib/auth";
 import { designCostRows, nonUsdCount, orderCountRows, presetRange, previousRange, reshipCostRows, revenueRows, type Filter } from "@/lib/revenue";
 import { DailyChart } from "./DailyChart";
+import { MobileTodo } from "@/components/MobileTodo";
 import { OrdersChart } from "./OrdersChart";
 import { DashFilters } from "./DashFilters";
 import { adsRows, sumAds } from "@/lib/ads";
@@ -143,6 +144,7 @@ export default async function DashboardPage({
           <h1>Thống kê đơn</h1>
           <p className="muted">{rangeText}.</p>
         </header>
+        <MobileTodo user={user} />
         {filters}
         <div className="kpis">
           <div className="kpi">
@@ -259,6 +261,7 @@ export default async function DashboardPage({
         <h1>Doanh thu</h1>
         <p className="muted">{rangeText}, chỉ tính đơn USD.</p>
       </header>
+      <MobileTodo user={user} />
       {filters}
 
       <div className="kpis">

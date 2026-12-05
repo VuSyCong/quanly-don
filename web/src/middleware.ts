@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "./lib/session";
 
 // Các đường dẫn không cần đăng nhập
-const PUBLIC = ["/icon.svg", "/login", "/setup", "/api/ext", "/api/health", "/api/pub", "/api/pink", "/api/mango"];
+const PUBLIC = ["/icon.svg", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon-32.png", "/login", "/setup", "/api/ext", "/api/health", "/api/pub", "/api/pink", "/api/mango"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

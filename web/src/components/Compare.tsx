@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { confirmMatch, rejectMatch, unlinkDesign } from "@/app/(app)/orders/[id]/actions";
@@ -84,6 +84,8 @@ export function CompareView(props: {
   shirtHex: string | null;
   footer: React.ReactNode;
   designStrip?: React.ReactNode;
+  /** Điện thoại: vuốt phải = đồng ý (yes), vuốt trái = không (no) */
+  onSwipe?: (dir: "yes" | "no") => void;
 }) {
   const [bg, setBg] = useState<Bg>("shirt");
   const [zoomL, setZoomL] = useState(false);
@@ -109,6 +111,32 @@ export function CompareView(props: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [nFiles]);
+
+  // Vuốt ngang trên khung ảnh (chỉ màn hình cảm ứng): kéo theo ngón tay, quá 90px thì tính là chọn
+  const [dx, setDx] = useState(0);
+  const touch = useRef<{ x: number; y: number; lock: "h" | "v" | null } | null>(null);
+  const swipe = props.onSwipe
+    ? {
+        onTouchStart: (ev: React.TouchEvent) => {
+          if (zoomL || zoomR || ev.touches.length > 1) return;
+          touch.current = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, lock: null };
+        },
+        onTouchMove: (ev: React.TouchEvent) => {
+          const t = touch.current;
+          if (!t) return;
+          const mx = ev.touches[0].clientX - t.x;
+          const my = ev.touches[0].clientY - t.y;
+          if (!t.lock && Math.abs(mx) + Math.abs(my) > 10) t.lock = Math.abs(mx) > Math.abs(my) ? "h" : "v";
+          if (t.lock === "h") setDx(mx);
+        },
+        onTouchEnd: () => {
+          const d = dx;
+          touch.current = null;
+          setDx(0);
+          if (Math.abs(d) > 90) props.onSwipe!(d > 0 ? "yes" : "no");
+        },
+      }
+    : {};
 
   const f = props.files[fileIdx] ?? props.files[0];
   const designSrc = f ? (loaded[f.full] ? f.full : f.preview) : null;
@@ -138,7 +166,16 @@ export function CompareView(props: {
         )}
       </div>
 
-      <div className="cmpgrid">
+      <div
+        className={`cmpgrid${dx ? " swiping" : ""}`}
+        {...swipe}
+        style={dx ? { transform: `translateX(${dx * 0.6}px) rotate(${dx / 60}deg)` } : undefined}
+      >
+        {dx !== 0 && (
+          <div className={`swipehint ${dx > 0 ? "yes" : "no"}`} style={{ opacity: Math.min(1, Math.abs(dx) / 90) }} aria-hidden="true">
+            {dx > 0 ? "Đạt ✓" : "Không đạt ✕"}
+          </div>
+        )}
         <div className="cmppane">
           <div className="cmphead">
             Mẫu eBay <span className="muted">{props.ebayLabel ?? ""}</span>
@@ -285,6 +322,7 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
             if (r?.error) throw new Error(r.error);
             shots.clear();
           }
+          if ("vibrate" in navigator) navigator.vibrate?.(15);
           // Mọi sản phẩm khác dùng cùng design này cũng xong luôn (không bắt kiểm tra / bấm lại)
           const label = yes ? "Đã duyệt đạt" : "Đã trả lại";
           const same = entries.filter((x) => x.designId === e.designId).map((x) => x.key);
@@ -353,6 +391,7 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
 
   return (
     <CompareView
+      onSwipe={canAct && (mode === "match" || mode === "check") && !done[e.key] ? (d) => act(d === "yes") : undefined}
       resetKey={e.key + (chosen?.designId ?? "")}
       heading={<>Đơn {e.ebayOrderId} · {e.title}</>}
       counter={`${idx! + 1}/${entries.length}`}

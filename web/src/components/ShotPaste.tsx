@@ -69,6 +69,7 @@ export function useShots() {
     shots,
     handlers,
     note,
+    add,
     clear: () => setShots([]),
     remove: (i: number) => setShots((cur) => cur.filter((_, j) => j !== i)),
     /** Gắn ảnh vào FormData gửi lên server action. */
@@ -78,9 +79,26 @@ export function useShots() {
 
 /** Hàng ảnh xem trước dưới ô lý do. */
 export function ShotStrip({ s }: { s: ReturnType<typeof useShots> }) {
-  if (!s.shots.length && !s.note) return null;
   return (
     <div className="shotstrip">
+      {s.shots.length < MAX_SHOTS && (
+        <label className="shotadd" title="Chụp hoặc chọn ảnh chỗ lỗi">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
+          </svg>
+          <span className="sr-only">Thêm ảnh chỗ lỗi</span>
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              void s.add([...(e.target.files ?? [])]);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      )}
       {s.shots.map((x, i) => (
         <span key={x.url} className="shot">
           {/* eslint-disable-next-line @next/next/no-img-element */}

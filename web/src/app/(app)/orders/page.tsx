@@ -714,6 +714,43 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         </table>
       </section>
 
+      {/* Điện thoại: mỗi đơn một thẻ, chạm để mở chi tiết */}
+      <section className="mlist" aria-label="Danh sách đơn">
+        {rows.length === 0 && <div className="mempty">{sp.q ? "Không tìm thấy đơn nào" : EMPTY_TEXT[tab.key]?.[0] ?? "Không có đơn nào"}</div>}
+        {rows.map((o) => {
+          const first = o.items[0];
+          const front = first?.design?.files.find((x) => x.position === "FRONT") ?? first?.design?.files[0];
+          const tone = shipTone(o);
+          const img = front?.previewPath ? fileUrl(front.previewPath) : first?.imageUrl ?? null;
+          return (
+            <Link key={o.id} href={`/orders/${o.id}`} className={`mcard${o.priority ? " prio" : ""}`}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {img ? <img className={`mthumb${front ? " design" : ""}`} src={img} alt="" loading="lazy" /> : <span className="mthumb" />}
+              <span className="mbody">
+                <span className="mtop">
+                  <b>{o.ebayOrderId}</b>
+                  {seesMoney && <span className="mmoney">{money(o.earnings, o.currency)}</span>}
+                </span>
+                <span className="msub">
+                  {[o.account.name, first?.color, first?.size].filter(Boolean).join(" · ")}
+                  {o.items.length > 1 ? ` · +${o.items.length - 1} món` : ""}
+                </span>
+                <span className="mbadges">
+                  {statusBadge(o)}
+                  {o.personalized && <span className="badge blue">Cá nhân hoá</span>}
+                  {o.priority && <span className="badge bad">Ưu tiên</span>}
+                  {tone === "late" && <span className="badge bad">Quá hạn ship</span>}
+                  {tone === "soon" && <span className="badge warn">Ship dưới 24 giờ</span>}
+                </span>
+              </span>
+              <svg className="mchev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </Link>
+          );
+        })}
+      </section>
+
       <CompareHost entries={compare} canAct={editor} />
 
       {total > 0 && (

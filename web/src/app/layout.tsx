@@ -1,7 +1,27 @@
 import "./globals.css";
 import type { ReactNode } from "react";
 
-export const metadata = { title: { default: "EcomOps", template: "%s · EcomOps" }, description: "E-Commerce Operations Support" };
+import type { Metadata, Viewport } from "next";
+
+export const metadata: Metadata = {
+  title: { default: "EcomOps", template: "%s · EcomOps" },
+  description: "E-Commerce Operations Support",
+  applicationName: "EcomOps",
+  // Thêm vào màn hình chính trên iPhone: mở toàn màn hình như app
+  appleWebApp: { capable: true, title: "EcomOps", statusBarStyle: "default" },
+  icons: { icon: [{ url: "/favicon-32.png", sizes: "32x32" }], apple: "/apple-touch-icon.png" },
+  formatDetection: { telephone: false },
+};
+// viewport-fit=cover: chừa chỗ tai thỏ / thanh vuốt của iPhone bằng env(safe-area-inset-*)
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#14161b" },
+  ],
+};
 // Mọi trang đều đọc dữ liệu mới nhất từ cơ sở dữ liệu
 export const dynamic = "force-dynamic";
 

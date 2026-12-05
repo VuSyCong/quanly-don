@@ -64,6 +64,7 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
         setTimeout(() => reasonRef.current?.focus(), 0);
         return;
       }
+      if ("vibrate" in navigator) navigator.vibrate?.(15);
       setBusy(true);
       const fd = new FormData();
       try {
@@ -152,6 +153,7 @@ export function ReviewDeck({ cards: initial, mode }: { cards: Card[]; mode: "mat
 
   return (
     <CompareView
+      onSwipe={!done[card.key] && !asking ? (d) => act(d) : undefined}
       resetKey={card.key + (chosen?.designId ?? "")}
       heading={card.title}
       topExtra={tabs}

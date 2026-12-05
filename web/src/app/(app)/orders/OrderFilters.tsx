@@ -36,6 +36,9 @@ export function OrderFilters({ base, values, accounts, total }: { base: Record<s
   const [from, setFrom] = useState(values.from ?? "");
   const [to, setTo] = useState(values.to ?? "");
   const lastQ = useRef(values.q ?? "");
+  // Điện thoại: chỉ hiện ô tìm kiếm, các bộ lọc khác gói sau nút "Bộ lọc"
+  const nActive = [values.acc, values.ship, values.t].filter(Boolean).length;
+  const [open, setOpen] = useState(false);
 
   const go = (patch: FilterValues) => {
     const v: Record<string, string | undefined> = { ...base, ...values, ...patch };
@@ -60,7 +63,13 @@ export function OrderFilters({ base, values, accounts, total }: { base: Record<s
   })();
 
   return (
-    <div className="ofilters">
+    <div className={`ofilters${open ? " open" : ""}`}>
+      <button type="button" className="btn secondary mfilterbtn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 6h16M7 12h10M10 18h4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+        Bộ lọc{nActive ? ` (${nActive})` : ""}
+      </button>
       <div className="ofrow">
         <label className="ofield search">
           <span>Tìm kiếm</span>

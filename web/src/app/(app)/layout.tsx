@@ -8,6 +8,9 @@ import { Sidebar, type NavItem } from "@/components/Sidebar";
 import { logout } from "../login/actions";
 import { Topbar } from "@/components/Topbar";
 import { Toaster } from "@/components/Toast";
+import { MobileTabs, type MobileTab } from "@/components/MobileTabs";
+import { PullRefresh } from "@/components/PullRefresh";
+import { Suspense } from "react";
 import { loadAlerts } from "@/lib/alerts";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
@@ -49,6 +52,14 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   }
 
   const alerts = await loadAlerts(user);
+  // Thanh menu dưới cùng trên điện thoại: Tổng quan · Đơn · Design · Báo
+  const urgent = alerts.filter((a) => a.tone !== "blue").reduce((s, a) => s + a.n, 0);
+  const mtabs: MobileTab[] = [];
+  if (admin || user.role === "SELLER") mtabs.push({ href: "/dashboard", match: ["/dashboard"], label: "Tổng quan", icon: "home" });
+  mtabs.push({ href: "/orders", match: ["/orders"], label: "Đơn", icon: "truck" });
+  if (canEditDesigns(user.role)) mtabs.push({ href: "/review?mode=design", match: ["/review", "/designs"], label: "Design", icon: "image", count: checking });
+  else if (canUploadDesigns(user.role)) mtabs.push({ href: "/designs", match: ["/designs"], label: "Design", icon: "image" });
+  mtabs.push({ href: "/alerts", match: ["/alerts"], label: "Báo", icon: "bell", count: urgent });
   // Cảnh báo ổ đĩa gần đầy cho admin
   const disk = admin ? await (await import("@/lib/filecache")).diskUsage() : null;
 
@@ -68,6 +79,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       </main>
       </div>
       <Toaster />
+      <Suspense fallback={null}>
+        <MobileTabs tabs={mtabs} />
+      </Suspense>
+      <PullRefresh />
     </div>
   );
 }

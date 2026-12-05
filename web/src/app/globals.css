@@ -556,3 +556,91 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; line-height: 
 .chartwrap .legend .legbtn { display: inline-flex; align-items: center; gap: 0; background: none; border: 0; padding: 2px 4px; font: inherit; color: inherit; cursor: pointer; border-radius: 6px; }
 .chartwrap .legend .legbtn:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); }
 .chartwrap .legend .legbtn.off { opacity: 0.45; text-decoration: line-through; }
+
+/* ───────────── Điện thoại & cảm giác chạm ───────────── */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+html { -webkit-tap-highlight-color: transparent; }
+a, button, .btn, label, summary { touch-action: manipulation; }
+.btn, .mtabs a, .mcard, .mtodoitem, .tabs a, .chip { -webkit-user-select: none; user-select: none; }
+@media (hover: none) {
+  .btn, .mcard, .mtodoitem, .tbicon, .chip, .tabs a { transition: transform .08s ease, background-color .12s ease, opacity .12s ease; }
+  .btn:active:not(:disabled), .tbicon:active, .chip:active, .tabs a:active { transform: scale(.96); opacity: .85; }
+  .mcard:active, .mtodoitem:active { transform: scale(.985); background: var(--subtle); }
+  .mtabs a:active .mtico { transform: scale(.88); }
+}
+@keyframes pagein { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@keyframes pagefade { from { opacity: .4; } to { opacity: 1; } }
+.pagein { animation: pagefade .16s ease-out; }
+@media (prefers-reduced-motion: reduce) { .pagein { animation: none !important; } }
+
+/* Các phần chỉ có trên điện thoại */
+.mtabs, .mlist, .mobonly { display: none; }
+.mtodo { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.mtodoitem { display: flex; align-items: center; gap: 12px; padding: 13px 14px; color: inherit; text-decoration: none; border-bottom: 1px solid var(--line); min-height: 52px; }
+.mtodoitem:last-child { border-bottom: 0; }
+.mtodoitem span { flex: 1; }
+.mchev { color: var(--muted); flex: none; }
+.mempty { padding: 40px 16px; text-align: center; color: var(--muted); }
+.ptr { position: fixed; top: 0; left: 50%; z-index: 90; width: 40px; height: 40px; border-radius: 50%; background: var(--surface); box-shadow: 0 4px 16px rgba(0,0,0,.18); display: grid; place-items: center; color: var(--accent); pointer-events: none; }
+.ptr .spin { animation: ptrspin .7s linear infinite; }
+@keyframes ptrspin { to { transform: rotate(360deg); } }
+.shotadd { width: 64px; height: 48px; border-radius: 6px; border: 1px dashed var(--input-line); display: inline-grid; place-items: center; cursor: pointer; color: var(--muted); }
+.cmpfoot .shotadd { border-color: rgba(255,255,255,.3); color: #c9cdd4; }
+.cmpgrid { position: relative; transition: transform .22s ease; }
+.cmpgrid.swiping { transition: none; }
+.swipehint { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); z-index: 5; padding: 8px 18px; border-radius: 999px; font-weight: 800; font-size: 17px; color: #fff; pointer-events: none; }
+.swipehint.yes { background: #12b76a; }
+.swipehint.no { background: #e5484d; }
+
+@media (max-width: 760px) {
+  .pagein { animation: pagein .22s cubic-bezier(.2,.8,.2,1); }
+  /* Thanh menu dưới cùng, chừa thanh vuốt iPhone */
+  .mtabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 18px rgba(0,0,0,.05); }
+  .mtabs a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 58px; color: var(--muted); text-decoration: none; font-size: 11px; font-weight: 600; }
+  .mtabs a.on { color: var(--accent); }
+  .mtico { position: relative; display: grid; place-items: center; transition: transform .1s ease; }
+  .mtdot { position: absolute; top: -5px; left: 15px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #e5484d; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; }
+  .main { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .topbar { padding-top: env(safe-area-inset-top); height: calc(56px + env(safe-area-inset-top)); }
+  .toasts { bottom: calc(72px + env(safe-area-inset-bottom)); }
+  /* Không tự phóng to khi chạm ô nhập trên iPhone */
+  input, select, textarea { font-size: 16px !important; }
+  .btn { min-height: 42px; }
+  .mobonly { display: block; }
+  /* Đơn hàng: thẻ thay cho bảng */
+  .tablewrap:has(> table.orders) { display: none; }
+  .mlist { display: flex; flex-direction: column; gap: 8px; }
+  .mcard { display: flex; align-items: center; gap: 12px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none; min-height: 76px; }
+  .mcard.prio { border-color: var(--bad); }
+  .mthumb { width: 58px; height: 58px; border-radius: 8px; object-fit: cover; background: var(--subtle); flex: none; }
+  .mthumb.design { object-fit: contain; background: repeating-conic-gradient(#e9ebef 0 25%, #fff 0 50%) 50% / 12px 12px; }
+  .mbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .mtop { display: flex; justify-content: space-between; gap: 8px; }
+  .mtop b { font-size: 15px; letter-spacing: .01em; }
+  .mmoney { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .msub { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mbadges { display: flex; gap: 5px; flex-wrap: wrap; }
+  .mbadges .badge { font-size: 11px; }
+  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .chips > * { flex: none; }
+  .mtodowrap { margin: 4px 0 14px; }
+  .mtodohead { font-weight: 700; margin: 0 2px 8px; }
+  /* Khung so sánh / duyệt design */
+  .cmpbox { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  .cmpbox .zoombar { flex-wrap: wrap; gap: 6px; padding: 8px 10px; }
+  .cmphead { flex-wrap: wrap; row-gap: 6px; }
+  .cmpfoot { padding: 10px; gap: 8px; }
+  .cmpfoot .btn { flex: 1 1 30%; height: 48px; font-size: 15px; }
+  .cmpfoot .btn.secondary { flex: 0 1 auto; }
+  .cmpfoot textarea { width: 100% !important; flex: 1 1 100%; min-height: 44px; }
+  .cmpfoot .muted.small { display: none; }
+}
+.mfilterbtn { display: none; }
+@media (max-width: 760px) {
+  .ofilters { position: relative; }
+  .mfilterbtn { display: inline-flex; align-items: center; gap: 6px; position: absolute; right: 0; top: 22px; height: 42px; }
+  .ofilters .ofield.search { width: calc(100% - 108px) !important; max-width: none !important; flex: none !important; }
+  .ofilters .ofield.search .fwrap, .ofilters .ofield.search textarea { width: 100% !important; }
+  .ofilters:not(.open) .ofield:not(.search) { display: none; }
+  .ofilters .ofrow { gap: 10px; }
+}
