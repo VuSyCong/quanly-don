@@ -698,3 +698,47 @@ a, button, .btn, label, summary { touch-action: manipulation; }
   .mseg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
   .mchartsel { font-size: 14px; margin: 10px 2px 4px; min-height: 20px; }
 }
+
+/* Quảng cáo: bảng chiến dịch nhóm theo acc */
+.camptools { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.camptools .btn.on { border-color: var(--accent); color: var(--accent); }
+.camptable .accrow { cursor: pointer; }
+.camptable .accrow td { background: var(--subtle); font-weight: 600; }
+.camptable .accrow:hover td { background: var(--hover, var(--subtle)); }
+.acctoggle, .gentoggle { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-align: left; }
+.chev { display: inline-block; width: 12px; color: var(--muted); }
+.camptable .camprow td:first-child { padding-left: 30px; }
+.cname { max-width: 340px; }
+.cn { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cdate { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.ctype { font-size: 11px; font-weight: 700; border-radius: 5px; padding: 1px 6px; }
+.ctype.priority { background: var(--accent-bg); color: var(--accent-ink); }
+.ctype.offsite { background: #f1ebfe; color: #5b3cc4; }
+html.dark .ctype.offsite { background: #2e2452; color: #c9b8ff; }
+.ctype.general { background: var(--subtle); color: var(--muted); }
+.rgood { color: var(--good) !important; font-weight: 700; }
+.rmid { color: #b26b00 !important; font-weight: 700; }
+html.dark .rmid { color: #f5b14c !important; }
+.rbad { color: var(--bad) !important; font-weight: 700; }
+.camptable tfoot .totalrow td { position: sticky; bottom: 0; z-index: 1; }
+.genbox { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; }
+.gentoggle { color: var(--muted); }
+.genbox .tablewrap { margin-top: 8px; }
+.gentable td { color: var(--muted); }
+.roaslegend { margin-top: 10px; }
+@media (max-width: 760px) {
+  .camptools { display: none; }
+  .mcamps { display: flex !important; flex-direction: column; gap: 8px; }
+  .mcamp { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; }
+  .mcamp > summary { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 52px; cursor: pointer; color: var(--ink); font-weight: 600; font-size: 15px; }
+  .mcamp > summary::-webkit-details-marker { display: none; }
+  .mcacc { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .mcnums { display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; font-weight: 600; }
+  .mcnums b { font-size: 15px; }
+  .mcrow { border-top: 1px solid var(--line); padding: 10px 0; }
+  .mcname { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; margin-bottom: 6px; }
+  .mcgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 13px; color: var(--muted); }
+  .mcgrid b { color: var(--ink); }
+  .mctotal { display: flex; justify-content: space-between; align-items: center; min-height: 52px; font-weight: 700; }
+}
+.camptable tfoot .totalrow td { background: var(--surface); box-shadow: inset 0 2px 0 var(--line); }
