@@ -78,10 +78,24 @@
   }
 
   const r2 = (n) => Math.round(n * 100) / 100;
+  /**
+   * Chữ của giá trị chính trong ô: lấy đoạn chữ đầu tiên có chữ số.
+   * Ô eBay có thể kèm dòng % so với kỳ trước ngay sau giá trị ("3,123,258" + "16.36%"), textContent dính liền
+   * thành "3,123,25816.36%" → đọc sai. Nên chỉ đọc đoạn chữ đầu tiên.
+   */
+  const firstText = (el) => {
+    if (!el) return "";
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const t = (n.nodeValue || "").trim();
+      if (/\d/.test(t)) return t;
+    }
+    return "";
+  };
   const money = (el) => {
     if (!el) return 0;
     const inp = el.querySelector("input");
-    const raw = inp && inp.value ? inp.value : el.textContent || "";
+    const raw = inp && inp.value ? inp.value : firstText(el);
     const m = raw.replace(/,/g, "").match(/\$?\s*(\d+(?:\.\d+)?)/);
     return m ? parseFloat(m[1]) : 0;
   };
@@ -103,7 +117,7 @@
     const missingCols = ["sales", "clicks", "impressions", "qtySold"].filter((f) => !col[f]);
     const num = (el) => {
       if (!el) return 0;
-      const m = (el.textContent || "").replace(/,/g, "").match(/(\d+(?:\.\d+)?)/);
+      const m = firstText(el).replace(/,/g, "").match(/(\d+(?:\.\d+)?)/);
       return m ? parseFloat(m[1]) : 0;
     };
     const rows = [];
