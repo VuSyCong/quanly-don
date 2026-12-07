@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ISSUE_TYPES, openIssuesOf } from "@/lib/issues";
 import { SupplierBadge } from "@/components/SupplierBadge";
 import { orderTimeRange } from "@/lib/revenue";
 import { designSides, originalUrl } from "@/lib/filecache";
@@ -196,6 +197,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
 
   const types = editor ? await catalogForExtension({ withInactive: true }) : [];
   const variantOk = new Map<string, boolean>();
+  // Đơn có phiếu Hỗ trợ khách đang mở → dấu ⚠
+  const openIssues = await openIssuesOf(rows.map((o) => o.id));
   if (editor) for (const o of rows) for (const it of o.items) variantOk.set(it.id, !!(await resolveVariant(it.productTypeId, it.color, it.size)));
 
   // Gợi ý gộp: đơn chưa đi, cùng acc + cùng người nhận + cùng địa chỉ
@@ -477,6 +480,11 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       {first && first.quantity > 1 && <b className="small">×{first.quantity}</b>}
                       {o.items.length > 1 && <span className="muted small">+{o.items.length - 1} món</span>}
                       {o.personalized && <span className="badge blue">Cá nhân hoá</span>}
+                      {openIssues.has(o.id) && (
+                        <span className="badge bad" title={ISSUE_TYPES[openIssues.get(o.id)!.type as keyof typeof ISSUE_TYPES]}>
+                          ⚠ Khách báo
+                        </span>
+                      )}
                       {merge && <span className="badge warn">Gộp được với {merge} đơn</span>}
                     </div>
                   </td>
@@ -742,6 +750,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                 <span className="mbadges">
                   {statusBadge(o)}
                   {o.personalized && <span className="badge blue">Cá nhân hoá</span>}
+                  {openIssues.has(o.id) && <span className="badge bad">⚠ Khách báo</span>}
                   {o.priority && <span className="badge bad">Ưu tiên</span>}
                   {tone === "late" && <span className="badge bad">Quá hạn ship</span>}
                   {tone === "soon" && <span className="badge warn">Ship dưới 24 giờ</span>}

@@ -21,10 +21,13 @@ import { catalogForExtension, resolveVariant, typeLabel } from "@/lib/products";
 import { CAN_SUBMIT, CANCELABLE, isA2kWaiting, SUPPLIER_NAME, supplierStatusLabel } from "@/lib/fulfill";
 import { placeAtOf } from "@/lib/fulfill2";
 import { timeAgo } from "@/lib/format";
+import { ISSUE_ROLES, ISSUE_STATUS, ISSUE_TYPES } from "@/lib/issues";
+import { NewIssueForm } from "../../issues/forms";
 
-export default async function OrderDetail({ params }: { params: Promise<{ id: string }> }) {
+export default async function OrderDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ issue?: string }> }) {
   const user = await requireUser();
   const { id } = await params;
+  const { issue: fromIssue } = await searchParams;
   const order = await db.query.orders.findFirst({
     where: eq(schema.orders.id, id),
     with: {
@@ -36,6 +39,10 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
   const allowed = await allowedAccountIds(user);
   if (!order || (allowed && !allowed.includes(order.accountId))) notFound();
   const st = STATUS_LABEL[order.status];
+  const issueUser = ISSUE_ROLES.includes(user.role);
+  const orderIssues = issueUser
+    ? await db.query.issues.findMany({ where: eq(schema.issues.orderId, order.id), orderBy: desc(schema.issues.createdAt) })
+    : [];
   const editor = canEditDesigns(user.role);
   const designer = user.role === "DESIGNER";
   const types = editor ? await catalogForExtension({ withInactive: true }) : [];
@@ -109,6 +116,22 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
         </p>
       </header>
 
+      {orderIssues.length > 0 && (
+        <div className={`notice ${orderIssues.some((i) => i.status !== "DONE") ? "warn" : ""} issuebox`}>
+          {orderIssues.map((i) => (
+            <div key={i.id} className="row wrap">
+              <strong>⚠ {ISSUE_TYPES[i.type as keyof typeof ISSUE_TYPES] ?? i.type}</strong>
+              <span className="muted">· {i.status === "DONE" ? "Xong" : ISSUE_STATUS[i.status as keyof typeof ISSUE_STATUS]} · {timeAgo(i.createdAt)}</span>
+              <Link href={`/issues/${i.id}`}>Mở phiếu →</Link>
+            </div>
+          ))}
+        </div>
+      )}
+      {issueUser && order.status !== "CANCELLED" && !orderIssues.some((i) => i.status !== "DONE") && (
+        <div style={{ margin: "0 0 12px" }}>
+          <NewIssueForm orderId={order.id} />
+        </div>
+      )}
       {order.ebayCancel === "REQUESTED" && order.status === "ON_HOLD" && (
         <div className="notice warn">
           <strong>Khách đã yêu cầu huỷ trên eBay.</strong> Đơn đang tạm giữ, không đi đơn. Nếu thuyết phục được khách, bấm “Khách vẫn lấy”;
@@ -412,6 +435,8 @@ export default async function OrderDetail({ params }: { params: Promise<{ id: st
             )}
             {editor && (
               <ReshipForm
+                key={fromIssue ?? "r"}
+                issueId={fromIssue && orderIssues.some((i) => i.id === fromIssue && i.status === "RESHIP" && !i.reshipId) ? fromIssue : undefined}
                 orderId={order.id}
                 reasons={RESHIP_REASONS}
                 types={types}

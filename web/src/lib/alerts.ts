@@ -50,6 +50,13 @@ export async function loadAlerts(user: { id: string; role: Role }): Promise<Aler
     const over = (await adsRows({ from: y, to: y, accountIds: allowed })).filter(overBudget);
     if (over.length) out.push({ key: "ads-over", text: "acc vượt ngân sách ads hôm qua", n: over.length, href: "/ads", tone: "bad" });
   }
+  // Hỗ trợ khách: phiếu đang chờ người này (seller: trả lời khách / gửi tracking mới; fulfill: kiểm tra, đi lại)
+  const { ISSUE_ROLES, issueCounts } = await import("./issues");
+  if (ISSUE_ROLES.includes(user.role)) {
+    const ic = await issueCounts(user);
+    if (ic.overdue) out.unshift({ key: "issue-due", text: "case eBay sắp / đã hết hạn trả lời", n: ic.overdue, href: "/issues?tab=open", tone: "bad" });
+    if (ic.mine) out.push({ key: "issues", text: "phiếu Hỗ trợ khách chờ bạn", n: ic.mine, href: "/issues", tone: "warn" });
+  }
   if (canEditDesigns(user.role)) {
     const [{ c }] = await db.select({ c: count() }).from(designs).where(eq(designs.status, "CHECKING"));
     if (c) out.push({ key: "checking", text: "design chờ kiểm tra", n: c, href: "/designs?tab=CHECKING", tone: "warn" });

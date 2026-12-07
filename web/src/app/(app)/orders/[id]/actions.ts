@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { logActivity, requireUser } from "@/lib/auth";
 import { DESIGN_EDITORS, orderItemForUser } from "@/lib/designs";
@@ -296,6 +296,20 @@ export async function reshipAction(_prev: State, formData: FormData): Promise<St
     },
     user.id,
   );
+  // Đi lại từ phiếu Hỗ trợ khách: gắn lần đi lại vào phiếu
+  // (kể cả khi bấm "Đi lại" thường: tự gắn vào phiếu đang chờ đi lại của đơn)
+  if (r && !("error" in r && r.error)) {
+    const { attachLatestReship } = await import("@/lib/issues");
+    const waiting = await db.query.issues.findFirst({
+      where: and(eq(schema.issues.orderId, orderId), eq(schema.issues.status, "RESHIP"), isNull(schema.issues.reshipId)),
+      columns: { id: true },
+    });
+    const issueId = g("issueId") || waiting?.id;
+    if (issueId) {
+      await attachLatestReship(issueId, orderId, user.id);
+      revalidatePath(`/issues/${issueId}`);
+    }
+  }
   revalidatePath(`/orders/${orderId}`);
   return r;
 }

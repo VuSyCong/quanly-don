@@ -12,6 +12,7 @@ import { MobileTabs, type MobileTab } from "@/components/MobileTabs";
 import { PullRefresh } from "@/components/PullRefresh";
 import { Suspense } from "react";
 import { loadAlerts } from "@/lib/alerts";
+import { ISSUE_ROLES, issueCounts } from "@/lib/issues";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
@@ -23,9 +24,18 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   // Doanh thu đứng đầu (admin, seller), rồi tới Đơn hàng
   const items: NavItem[] = [];
+  const seller = user.role === "SELLER";
+  const alerts = await loadAlerts(user);
+  const urgent = alerts.filter((a) => a.tone !== "blue").reduce((s, a) => s + a.n, 0);
+  // Seller: "Việc cần làm" đứng đầu menu và là trang mở đầu
+  if (seller) items.push({ href: "/todo", match: "/todo", label: "Việc cần làm", icon: "check", count: urgent });
   if (admin || user.role === "SELLER") items.push({ href: "/dashboard", match: "/dashboard", label: admin ? "Doanh thu" : "Thống kê đơn", icon: "chart" });
   items.push({ href: "/orders", match: "/orders", label: "Đơn hàng", icon: "truck" });
   if (admin || user.role === "SELLER") items.push({ href: "/ads", match: "/ads", label: "Quảng cáo", icon: "megaphone" });
+  if (ISSUE_ROLES.includes(user.role)) {
+    const ic = await issueCounts(user);
+    items.push({ href: "/issues", match: "/issues", label: "Hỗ trợ khách", icon: "lifebuoy", count: ic.mine });
+  }
   if (canUploadDesigns(user.role))
     items.push({ href: checking ? "/designs?tab=CHECKING" : "/designs", match: "/designs", label: "Thư viện design", icon: "image", count: checking });
   if (canEditDesigns(user.role)) items.push({ href: "/review", match: "/review", label: "Duyệt lướt", icon: "bolt" });
@@ -51,15 +61,14 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     }
   }
 
-  const alerts = await loadAlerts(user);
-  // Thanh menu dưới cùng trên điện thoại: Tổng quan · Đơn · Design · Báo
-  const urgent = alerts.filter((a) => a.tone !== "blue").reduce((s, a) => s + a.n, 0);
+  // Thanh menu dưới cùng trên điện thoại: Tổng quan · Đơn · Design · Báo (seller: Việc)
   const mtabs: MobileTab[] = [];
   if (admin || user.role === "SELLER") mtabs.push({ href: "/dashboard", match: ["/dashboard"], label: "Tổng quan", icon: "home" });
   mtabs.push({ href: "/orders", match: ["/orders"], label: "Đơn", icon: "truck" });
   if (canEditDesigns(user.role)) mtabs.push({ href: "/review?mode=design", match: ["/review", "/designs"], label: "Design", icon: "image", count: checking });
   else if (canUploadDesigns(user.role)) mtabs.push({ href: "/designs", match: ["/designs"], label: "Design", icon: "image" });
-  mtabs.push({ href: "/alerts", match: ["/alerts"], label: "Báo", icon: "bell", count: urgent });
+  if (seller) mtabs.push({ href: "/todo", match: ["/todo", "/alerts", "/issues"], label: "Việc", icon: "check", count: urgent });
+  else mtabs.push({ href: "/alerts", match: ["/alerts"], label: "Báo", icon: "bell", count: urgent });
   // Cảnh báo ổ đĩa gần đầy cho admin
   const disk = admin ? await (await import("@/lib/filecache")).diskUsage() : null;
 

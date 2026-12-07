@@ -1,9 +1,10 @@
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser, isAdminLike } from "@/lib/auth";
-import { designCostRows, nonUsdCount, orderCountRows, presetRange, previousRange, reshipCostRows, revenueRows, type Filter } from "@/lib/revenue";
+import { designCostRows, nonUsdCount, orderCountRows, presetRange, previousRange, refundRows, reshipCostRows, revenueRows, type Filter } from "@/lib/revenue";
 import { DailyChart } from "./DailyChart";
 import { MobileTodo } from "@/components/MobileTodo";
+import { SellerTodoBox, TodoSummary } from "@/components/TodoSummary";
 import { MobileChart } from "./MobileChart";
 import { RangePill } from "./RangePill";
 import { OrdersChart } from "./OrdersChart";
@@ -13,16 +14,16 @@ import { adsRows, sumAds } from "@/lib/ads";
 const usd = (n: number) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "—");
 
-type Agg = { orders: number; cancelled: number; items: number; gross: number; earnings: number; supplier: number; design: number; reship: number; noCost: number; ads: number; adSales: number };
-const zero = (): Agg => ({ orders: 0, cancelled: 0, items: 0, gross: 0, earnings: 0, supplier: 0, design: 0, reship: 0, noCost: 0, ads: 0, adSales: 0 });
+type Agg = { orders: number; cancelled: number; items: number; gross: number; earnings: number; supplier: number; design: number; reship: number; refund: number; noCost: number; ads: number; adSales: number };
+const zero = (): Agg => ({ orders: 0, cancelled: 0, items: 0, gross: 0, earnings: 0, supplier: 0, design: 0, reship: 0, refund: 0, noCost: 0, ads: 0, adSales: 0 });
 // Ads = Priority + Offsite (General đã trừ trong earnings)
-const profit = (a: Agg) => a.earnings - a.supplier - a.design - a.reship - a.ads;
+const profit = (a: Agg) => a.earnings - a.supplier - a.design - a.reship - a.refund - a.ads;
 const roasOf = (a: { ads: number; adSales: number }) => (a.ads > 0 ? (a.adSales / a.ads).toFixed(2) : "—");
 const get = <T,>(m: Map<string, T>, k: string, make: () => T) => m.get(k) ?? m.set(k, make()).get(k)!;
 
 /** Gom số liệu tiền theo tổng / acc / ngày cho một khoảng ngày. */
 async function moneyAgg(f: Filter) {
-  const [rows, dcost, nonUsd, rcost, ads] = await Promise.all([revenueRows(f), designCostRows(f), nonUsdCount(f), reshipCostRows(f), adsRows(f)]);
+  const [rows, dcost, nonUsd, rcost, ads, refunds] = await Promise.all([revenueRows(f), designCostRows(f), nonUsdCount(f), reshipCostRows(f), adsRows(f), refundRows(f)]);
   const total = zero();
   const byAcc = new Map<string, Agg>();
   const byDay = new Map<string, Agg>();
@@ -41,6 +42,11 @@ async function moneyAgg(f: Filter) {
     reshipN += r.n;
     for (const a of [total, get(byAcc, r.accountId, zero), get(byDay, r.day, zero)]) a.reship += r.amount;
   }
+  let refundN = 0;
+  for (const r of refunds) {
+    refundN += r.n;
+    for (const a of [total, get(byAcc, r.accountId, zero), get(byDay, r.day, zero)]) a.refund += r.amount;
+  }
   let designN = 0;
   for (const d of dcost) {
     designN += d.n;
@@ -52,7 +58,7 @@ async function moneyAgg(f: Filter) {
       a.adSales += x.adSales;
     }
   const adsSum = sumAds(ads);
-  return { total, byAcc, byDay, reshipN, designN, nonUsd, adsSum };
+  return { total, byAcc, byDay, reshipN, refundN, designN, nonUsd, adsSum };
 }
 
 /** Số đơn (mọi loại tiền) theo tổng / acc / ngày. */
@@ -160,7 +166,7 @@ export default async function DashboardPage({
           <h1>Thống kê đơn</h1>
           <p className="muted">{rangeText}.</p>
         </header>
-        <MobileTodo user={user} />
+        <TodoSummary accountIds={accounts.map((a) => a.id)} />
         {filters}
         <div className="kpis">
           <div className="kpi">
@@ -223,7 +229,7 @@ export default async function DashboardPage({
   }
 
   const [cur, old] = await Promise.all([moneyAgg(f), moneyAgg(fPrev)]);
-  const { total, byAcc, byDay, reshipN, designN, nonUsd } = cur;
+  const { total, byAcc, byDay, reshipN, refundN, designN, nonUsd } = cur;
   const days = dayList.map((k) => {
     const a = byDay.get(k) ?? zero();
     return { day: k, earnings: Math.round(a.earnings * 100) / 100, profit: Math.round(profit(a) * 100) / 100, orders: a.orders - a.cancelled };
@@ -245,7 +251,7 @@ export default async function DashboardPage({
           <td className="num">{a.earnings ? usd(a.earnings) : "—"}</td>
           <td className="num">{a.supplier ? usd(a.supplier) : "—"}</td>
           <td className="num">{a.design ? usd(a.design) : "—"}</td>
-          <td className="num">{a.reship ? usd(a.reship) : "—"}</td>
+          <td className="num">{a.reship + a.refund ? usd(a.reship + a.refund) : "—"}</td>
           <td className="num">{a.ads ? usd(a.ads) : "—"}</td>
           <td className={`num ${profit(a) < 0 ? "neg" : ""}`}>
             <b>{usd(profit(a))}</b>
@@ -267,6 +273,7 @@ export default async function DashboardPage({
         <div className="mmore">
           Lợi nhuận <b className={profit(a) < 0 ? "neg" : ""}>{usd(profit(a))}</b> ({pct(profit(a), a.earnings)}) · Giá vốn {usd(a.supplier)} · Design {usd(a.design)}
           {a.reship ? ` · Đi lại ${usd(a.reship)}` : ""}
+          {a.refund ? ` · Hoàn tiền ${usd(a.refund)}` : ""}
           {a.ads ? ` · Ads ${usd(a.ads)}` : ""}
         </div>
       </details>
@@ -292,7 +299,7 @@ export default async function DashboardPage({
         <th className="num">Doanh thu</th>
         <th className="num">Giá vốn supplier</th>
         <th className="num">Phí design</th>
-        <th className="num">Đi lại</th>
+        <th className="num" title="Đi lại / đi thêm + hoàn tiền khách">Đi lại · hoàn</th>
         <th className="num">Phí ads</th>
         <th className="num">Lợi nhuận</th>
         <th className="num">Biên LN</th>
@@ -351,18 +358,25 @@ export default async function DashboardPage({
             <span>Đi lại / đi thêm</span>
             <b>{usd(total.reship)}</b>
           </div>
+          {total.refund > 0 && (
+            <div className="mrow">
+              <span>Hoàn tiền khách</span>
+              <b>{usd(total.refund)}</b>
+            </div>
+          )}
           <div className="mrow">
             <span>Phí design</span>
             <b>{usd(total.design)}</b>
           </div>
           <div className="mrow total">
             <span>Tổng chi phí</span>
-            <b>{usd(total.supplier + total.ads + total.reship + total.design)}</b>
+            <b>{usd(total.supplier + total.ads + total.reship + total.refund + total.design)}</b>
           </div>
         </div>
         {total.noCost > 0 && <div className="mnote">{total.noCost} đơn chưa có giá vốn nên lợi nhuận đang tạm cao hơn thực tế.</div>}
       </section>
       <MobileTodo user={user} limit={3} />
+      <SellerTodoBox />
 
       <div className="kpis deskonly">
         <div className="kpi">
@@ -392,10 +406,12 @@ export default async function DashboardPage({
           <Delta cur={total.design} prev={o.design} label={prev.label} costUp />
         </div>
         <div className="kpi">
-          <div className="lbl">Chi phí đi lại / đi thêm</div>
-          <div className="val">{usd(total.reship)}</div>
-          <div className="sub">{reshipN} lần đi</div>
-          <Delta cur={total.reship} prev={o.reship} label={prev.label} costUp />
+          <div className="lbl">{total.refund ? "Đi lại & hoàn tiền" : "Chi phí đi lại / đi thêm"}</div>
+          <div className="val">{usd(total.reship + total.refund)}</div>
+          <div className="sub">
+            {reshipN} lần đi{total.refund ? ` · Hoàn ${usd(total.refund)} (${refundN} đơn)` : ""}
+          </div>
+          <Delta cur={total.reship + total.refund} prev={o.reship + o.refund} label={prev.label} costUp />
         </div>
         <div className={`kpi${total.ads || o.ads ? "" : " empty"}`}>
           <div className="lbl">Phí quảng cáo</div>
@@ -458,7 +474,7 @@ export default async function DashboardPage({
       </section>
       <p className="muted deskonly">
         Doanh thu = Order earnings eBay (đã trừ phí eBay và phí ads General). Phí ads = Priority + Offsite tiện ích gửi từ trang Advertising. Giá vốn = sản xuất + ship + thuế supplier báo. Phí design = phí cố định mỗi yêu cầu PinkDesign (đặt ở trang Kết nối
-        PinkDesign), tính theo ngày gửi yêu cầu. Chi phí đi lại tính theo ngày tạo đơn đi lại. Phí quảng cáo sẽ thêm khi có dữ liệu. Ô tăng trưởng so với {prev.label} (
+        PinkDesign), tính theo ngày gửi yêu cầu. Chi phí đi lại tính theo ngày tạo đơn đi lại. Hoàn tiền = số seller nhập ở Hỗ trợ khách, tính theo ngày hoàn. Phí quảng cáo sẽ thêm khi có dữ liệu. Ô tăng trưởng so với {prev.label} (
         {prev.from.split("-").reverse().join("/")} – {prev.to.split("-").reverse().join("/")}).
       </p>
     </>

@@ -72,11 +72,12 @@ function sum(list: Camp[], acc: string, key: string): Camp {
 const LS_EXTRA = "qld-ads-extra";
 
 /** Bảng chiến dịch: nhóm theo acc (bấm để mở), cột gọn, ROAS tô màu, General tách riêng. */
-export function CampaignTable({ rows }: { rows: Camp[] }) {
+export function CampaignTable({ rows, idle = [] }: { rows: Camp[]; idle?: string[] }) {
   const [sort, setSort] = useState<{ k: string; desc: boolean }>({ k: "fees", desc: true });
   const [extra, setExtra] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [genOpen, setGenOpen] = useState(false);
+  const [idleOpen, setIdleOpen] = useState(false);
   useEffect(() => {
     try {
       setExtra(localStorage.getItem(LS_EXTRA) === "1");
@@ -107,7 +108,12 @@ export function CampaignTable({ rows }: { rows: Camp[] }) {
   const total = useMemo(() => sum(paid, "", "total"), [paid]);
   const genTot = useMemo(() => sum(general, "", "general"), [general]);
 
-  if (!rows.length) return <p className="muted">Chưa có số chiến dịch trong khoảng này.</p>;
+  if (!rows.length)
+    return (
+      <p className="muted">
+        Chưa có số chiến dịch trong khoảng này.{idle.length ? ` ${idle.length} acc không có phí ads: ${idle.join(", ")}.` : ""}
+      </p>
+    );
 
   const cells = (c: Camp) =>
     cols.map((col) => {
@@ -291,6 +297,15 @@ export function CampaignTable({ rows }: { rows: Camp[] }) {
               </table>
             </div>
           )}
+        </div>
+      )}
+      {idle.length > 0 && (
+        <div className="genbox">
+          <button type="button" className="gentoggle" aria-expanded={idleOpen} onClick={() => setIdleOpen(!idleOpen)}>
+            <span className="chev">{idleOpen ? "▾" : "▸"}</span>
+            {idle.length} acc không có phí ads trong khoảng này
+          </button>
+          {idleOpen && <div className="muted" style={{ marginTop: 6 }}>{idle.join(" · ")}</div>}
         </div>
       )}
       <div className="roaslegend muted small">

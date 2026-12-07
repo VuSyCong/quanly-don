@@ -546,3 +546,73 @@ export const importRows = pgTable(
   },
   (t) => [primaryKey({ columns: [t.jobId, t.idx] }), index("import_rows_status_idx").on(t.jobId, t.status)],
 )
+
+// ── Hỗ trợ khách: mỗi vấn đề của người mua (không nhận được hàng, trả hàng…) là 1 phiếu gắn với đơn ──
+// Quy trình: Seller báo → Fulfill kiểm tra / khiếu nại supplier → Seller hỏi khách → gửi lại hoặc hoàn tiền → Xong
+export const issues = pgTable(
+  "issues",
+  {
+    id: id(),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ebayAccounts.id, { onDelete: "cascade" }),
+    // INR = không nhận được hàng · RETURN = khách muốn trả hàng · OTHER = khác
+    type: text("type").notNull().default("INR"),
+    // MESSAGE = khách mới nhắn tin · CASE = khách đã mở case / return trên eBay
+    channel: text("channel").notNull().default("MESSAGE"),
+    // Hạn phải trả lời (case eBay); null nếu chỉ là tin nhắn
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    // NEW · CHECKING (Fulfill đang xử lý) · ASK_BUYER (chờ khách trả lời) · RESHIP (đang gửi lại) · DONE
+    status: text("status").notNull().default("NEW"),
+    // Bên cần làm tiếp: FULFILL · SELLER · NONE
+    waitingOn: text("waiting_on").notNull().default("FULFILL"),
+    // Kết quả khi xong: RESHIPPED · REFUNDED · RESOLVED · CANCELLED
+    outcome: text("outcome"),
+    // Tiền hoàn cho khách (cent, theo tiền tệ đơn) và ngày hoàn
+    refundAmount: integer("refund_amount"),
+    refundedAt: timestamp("refunded_at", { withTimezone: true }),
+    // Lần đi lại gắn với phiếu (fulfillments.kind = RESHIP)
+    reshipId: text("reship_id").references(() => fulfillments.id, { onDelete: "set null" }),
+    // Seller đã gửi tracking mới cho khách
+    trackingSentAt: timestamp("tracking_sent_at", { withTimezone: true }),
+    summary: text("summary").notNull().default(""),
+    createdBy: text("created_by").references(() => users.id),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("issues_order_idx").on(t.orderId), index("issues_status_idx").on(t.status), index("issues_account_idx").on(t.accountId)],
+);
+
+export const issueEvents = pgTable(
+  "issue_events",
+  {
+    id: id(),
+    issueId: text("issue_id")
+      .notNull()
+      .references(() => issues.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => users.id),
+    // NOTE · STATUS · REFUND · RESHIP · CREATED
+    kind: text("kind").notNull().default("NOTE"),
+    text: text("text").notNull().default(""),
+    // Ảnh đính kèm (đường dẫn trong UPLOAD_DIR)
+    images: jsonb("images").$type<string[]>().notNull().default([]),
+    createdAt: createdAt(),
+  },
+  (t) => [index("issue_events_issue_idx").on(t.issueId)],
+);
+
+export const issuesRelations = relations(issues, ({ one, many }) => ({
+  order: one(orders, { fields: [issues.orderId], references: [orders.id] }),
+  account: one(ebayAccounts, { fields: [issues.accountId], references: [ebayAccounts.id] }),
+  reship: one(fulfillments, { fields: [issues.reshipId], references: [fulfillments.id] }),
+  creator: one(users, { fields: [issues.createdBy], references: [users.id] }),
+  events: many(issueEvents),
+}));
+export const issueEventsRelations = relations(issueEvents, ({ one }) => ({
+  issue: one(issues, { fields: [issueEvents.issueId], references: [issues.id] }),
+  user: one(users, { fields: [issueEvents.userId], references: [users.id] }),
+}));

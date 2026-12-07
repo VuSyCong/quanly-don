@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth";
 
-// Giai đoạn 1: mọi vai trò vào thẳng trang Đơn hàng. Dashboard làm ở giai đoạn sau.
-export default function Home() {
-  redirect("/orders");
+// Seller mở đầu bằng "Việc cần làm"; vai trò khác vào thẳng Đơn hàng.
+export default async function Home() {
+  const user = await requireUser();
+  redirect(user.role === "SELLER" ? "/todo" : "/orders");
 }

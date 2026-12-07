@@ -112,6 +112,18 @@ export async function reshipCostRows(f: Filter) {
   return rows.map((r) => ({ day: r.day, accountId: r.accountId, amount: Number(r.amount), n: Number(r.n) }));
 }
 
+/** Tiền hoàn cho khách (phiếu Hỗ trợ khách) theo ngày hoàn × acc — trừ vào lợi nhuận. */
+export async function refundRows(f: Filter) {
+  const rows = await db.execute<{ day: string; accountId: string; amount: number; n: number }>(sql`
+    select to_char(i.refunded_at at time zone ${VN_TZ}, 'YYYY-MM-DD') as day, i.account_id as "accountId",
+           coalesce(sum(i.refund_amount), 0)::float8 / 100 as amount, count(*)::int as n
+    from issues i
+    where i.refund_amount is not null and i.refunded_at is not null
+      and ${inRange(sql`i.refunded_at`, f)} and ${accCond(f, sql`i.account_id`)}
+    group by 1, 2`);
+  return rows.map((r) => ({ day: r.day, accountId: r.accountId, amount: Number(r.amount), n: Number(r.n) }));
+}
+
 /** Số đơn ngoại tệ (không phải USD) bị loại khỏi số liệu. */
 export async function nonUsdCount(f: Filter) {
   const [r] = await db.execute<{ n: number }>(sql`

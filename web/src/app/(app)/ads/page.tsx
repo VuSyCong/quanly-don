@@ -5,7 +5,7 @@ import { presetRange, previousRange, type Filter } from "@/lib/revenue";
 import { adsRows, adsStart, adsYesterday, campaignRows, daysBetween, missingDays, sumAds } from "@/lib/ads";
 import { DashFilters } from "../dashboard/DashFilters";
 import { AdsLineChart, type AdsDay } from "./AdsLineChart";
-import { AccTable, MissingTile } from "./AccParts";
+import { MissingTile } from "./AccParts";
 import { CampaignTable, type Camp } from "./CampaignTable";
 
 const usd = (n: number) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -179,14 +179,10 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
       </div>
 
       <section className="card">
-        <h2 style={{ marginTop: 0 }}>Campaign overview</h2>
-        <CampaignTable rows={campList} />
+        <h2 style={{ marginTop: 0 }}>Chiến dịch theo acc</h2>
+        <CampaignTable rows={campList} idle={accRows.filter((a) => a.fee <= 0).map((a) => a.name)} />
       </section>
 
-      <section className="card">
-        <h2 style={{ marginTop: 0 }}>Theo acc</h2>
-        <AccTable rows={accRows} />
-      </section>
       <p className="muted">
         ROAS = Total sales ÷ Ad fees. Xem nhiều ngày: cộng dồn Impressions, Clicks, Sold, Sales, Ad fees rồi tính lại CTR, CPC, ROAS, ACOS; Budget và Listings
         theo ngày mới nhất. General chỉ để xem (eBay đã trừ trong earnings). Ngày của ads theo eBay (giờ Mỹ).

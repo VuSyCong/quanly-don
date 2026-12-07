@@ -129,8 +129,10 @@ export function ReshipForm({
   types,
   address,
   reasons,
+  issueId,
 }: {
   orderId: string;
+  issueId?: string;
   items: ReshipItem[];
   types: { id: string; name: string; colors: string[]; sizes: string[]; favorite?: boolean; inactive?: boolean }[];
   address: Addr;
@@ -138,7 +140,8 @@ export function ReshipForm({
 }) {
   const [state, action, pending] = useActionState(reshipAction, undefined);
   useActionToast(state);
-  const [open, setOpen] = useState(false);
+  // Mở từ phiếu Hỗ trợ khách ("Gửi lại hàng") thì mở sẵn form
+  const [open, setOpen] = useState(!!issueId);
   const [kind, setKind] = useState<"RESHIP" | "EXTRA">("RESHIP");
   const [pts, setPts] = useState<Record<string, string>>(Object.fromEntries(items.map((i) => [i.id, i.productTypeId ?? ""])));
   const [lastOk, setLastOk] = useState<unknown>(null);
@@ -163,8 +166,9 @@ export function ReshipForm({
     ["country", "Nước", 1],
   ];
   return (
-    <form action={action} className="form reship">
+    <form action={action} className="form reship" id="reship" ref={(el) => { if (el && issueId) el.scrollIntoView({ block: "center" }); }}>
       <input type="hidden" name="orderId" value={orderId} />
+          {issueId && <input type="hidden" name="issueId" value={issueId} />}
       <div className="row" style={{ justifyContent: "space-between" }}>
         <strong>Tạo đơn đi lại / đi thêm</strong>
         <button type="button" className="btn small secondary" onClick={() => setOpen(false)}>
