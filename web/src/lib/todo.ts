@@ -102,9 +102,9 @@ export async function loadTodo(accountIds: string[] | null) {
 }
 
 /** Admin: việc còn tồn của từng seller (hộp "Việc của seller" trên Tổng quan). */
-export async function sellerTodos() {
+export async function sellerTodos(sellerId?: string) {
   const sellers = await db.query.users.findMany({
-    where: and(eq(schema.users.role, "SELLER"), eq(schema.users.active, true)),
+    where: and(eq(schema.users.role, "SELLER"), eq(schema.users.active, true), sellerId ? eq(schema.users.id, sellerId) : undefined),
     columns: { id: true, name: true },
     orderBy: asc(schema.users.name),
   });

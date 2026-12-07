@@ -24,8 +24,8 @@ export async function TodoSummary({ accountIds }: { accountIds: string[] | null 
 }
 
 /** Admin: việc còn tồn của từng seller. */
-export async function SellerTodoBox() {
-  const list = await sellerTodos();
+export async function SellerTodoBox({ sellerId }: { sellerId?: string } = {}) {
+  const list = await sellerTodos(sellerId);
   if (!list.length) return null;
   return (
     <section className="card sellertodo">

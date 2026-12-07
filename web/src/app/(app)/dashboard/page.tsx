@@ -376,7 +376,8 @@ export default async function DashboardPage({
         {total.noCost > 0 && <div className="mnote">{total.noCost} đơn chưa có giá vốn nên lợi nhuận đang tạm cao hơn thực tế.</div>}
       </section>
       <MobileTodo user={user} limit={3} />
-      <SellerTodoBox />
+      {/* Lọc 1 seller: việc của seller đó lên đầu; xem tổng: để dưới cùng */}
+      {sp.seller && <SellerTodoBox sellerId={sp.seller} />}
 
       <div className="kpis deskonly">
         <div className="kpi">
@@ -477,6 +478,7 @@ export default async function DashboardPage({
         PinkDesign), tính theo ngày gửi yêu cầu. Chi phí đi lại tính theo ngày tạo đơn đi lại. Hoàn tiền = số seller nhập ở Hỗ trợ khách, tính theo ngày hoàn. Phí quảng cáo sẽ thêm khi có dữ liệu. Ô tăng trưởng so với {prev.label} (
         {prev.from.split("-").reverse().join("/")} – {prev.to.split("-").reverse().join("/")}).
       </p>
+      {!sp.seller && <SellerTodoBox />}
     </>
   );
 }
