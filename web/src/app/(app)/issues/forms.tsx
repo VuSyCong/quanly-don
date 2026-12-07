@@ -38,24 +38,20 @@ export function NewIssueForm({ orderId }: { orderId: string }) {
     <form action={submit} className="card issueform" {...s.handlers}>
       <input type="hidden" name="orderId" value={orderId} />
       <h3>Báo vấn đề của khách</h3>
-      <div className="radios">
-        <label>
-          <input type="radio" name="type" value="INR" defaultChecked /> Không nhận được hàng
-        </label>
-        <label>
-          <input type="radio" name="type" value="RETURN" /> Khách muốn trả hàng
-        </label>
-        <label>
-          <input type="radio" name="type" value="OTHER" /> Khác
-        </label>
+      <div className="pickgroup">
+        <div className="pickhead">Vấn đề</div>
+        <div className="picks">
+          <Pick name="type" value="INR" def icon="box" title="Không nhận được hàng" sub="Chưa tới, kẹt, thất lạc" />
+          <Pick name="type" value="RETURN" icon="ret" title="Khách muốn trả hàng" sub="Sai màu, sai size, lỗi in…" />
+          <Pick name="type" value="OTHER" icon="more" title="Vấn đề khác" sub="Ghi rõ ở dưới" />
+        </div>
       </div>
-      <div className="radios">
-        <label>
-          <input type="radio" name="channel" value="MESSAGE" defaultChecked /> Khách mới nhắn tin
-        </label>
-        <label>
-          <input type="radio" name="channel" value="CASE" /> Khách đã mở case / return trên eBay (hạn 3 ngày làm việc)
-        </label>
+      <div className="pickgroup">
+        <div className="pickhead">Khách đã làm gì</div>
+        <div className="picks two">
+          <Pick name="channel" value="MESSAGE" def icon="msg" title="Mới nhắn tin" sub="Nhắc trả lời trong ngày" />
+          <Pick name="channel" value="CASE" icon="clock" title="Đã mở case / return" sub="Hạn 3 ngày làm việc" />
+        </div>
       </div>
       <textarea name="summary" rows={3} placeholder="Khách nói gì? (dán ảnh tin nhắn bằng Ctrl+V hoặc bấm biểu tượng máy ảnh)" required />
       <ShotStrip s={s} />
@@ -153,5 +149,33 @@ export function BuyerAnswerForm({ issueId, currency }: { issueId: string; curren
         )}
       </div>
     </form>
+  );
+}
+
+const PICK_ICON: Record<string, string> = {
+  box: "M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8",
+  ret: "M9 14l-5-5 5-5M4 9h11a5 5 0 0 1 0 10h-3",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  msg: "M4 5h16v11H8l-4 4z",
+  clock: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l3 2M9 2h6",
+};
+
+/** Ô chọn dạng thẻ (radio ẩn, cả thẻ bấm được). */
+function Pick({ name, value, title, sub, icon, def }: { name: string; value: string; title: string; sub: string; icon: string; def?: boolean }) {
+  return (
+    <label className="pick">
+      <input type="radio" name={name} value={value} defaultChecked={def} />
+      <span className="pickcard">
+        <span className="pickic" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24">
+            <path d={PICK_ICON[icon]} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+        <span className="picktxt">
+          <b>{title}</b>
+          <small>{sub}</small>
+        </span>
+      </span>
+    </label>
   );
 }
