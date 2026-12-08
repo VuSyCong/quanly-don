@@ -2,7 +2,8 @@ import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { isAdminLike, requireUser } from "@/lib/auth";
 import { presetRange, previousRange, type Filter } from "@/lib/revenue";
-import { adsRows, adsStart, adsYesterday, campaignRows, daysBetween, missingDays, sumAds } from "@/lib/ads";
+import { adsRows, adsStart, adsYesterday, campaignRows, daysBetween, missingDays, sumAds, zeroAdsAccounts } from "@/lib/ads";
+import { setAdsOff } from "./actions";
 import { DashFilters } from "../dashboard/DashFilters";
 import { AdsLineChart, type AdsDay } from "./AdsLineChart";
 import { MissingTile } from "./AccParts";
@@ -34,7 +35,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
   const prev = previousRange(r);
 
   const accounts = await db
-    .select({ id: schema.ebayAccounts.id, name: schema.ebayAccounts.name, sellerId: schema.ebayAccounts.sellerId, active: schema.ebayAccounts.active })
+    .select({ id: schema.ebayAccounts.id, name: schema.ebayAccounts.name, sellerId: schema.ebayAccounts.sellerId, active: schema.ebayAccounts.active, adsOff: schema.ebayAccounts.adsOff })
     .from(schema.ebayAccounts)
     .where(admin ? undefined : eq(schema.ebayAccounts.sellerId, user.id))
     .orderBy(asc(schema.ebayAccounts.name));
@@ -77,6 +78,10 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
   const activeShown = shown.filter((a) => a.active);
   const missingNow = new Map(await Promise.all(activeShown.map(async (a) => [a.id, await missingDays(a.id)] as const)));
   const missingAccs = activeShown.filter((a) => missingNow.get(a.id)!.length);
+  const offAccs = activeShown.filter((a) => a.adsOff);
+  // Gợi ý: acc có phí ads 0 suốt 7 ngày gần nhất → hỏi có đánh dấu "không chạy ads" không
+  const zero = await zeroAdsAccounts(activeShown.filter((a) => !a.adsOff).map((a) => a.id));
+  const zeroAccs = activeShown.filter((a) => zero.has(a.id));
 
   // Trục ngày của biểu đồ: từ ngày đầu tiên có ads (hoặc ngày bắt đầu theo dõi) đến hôm qua (theo eBay)
   const start = await adsStart();
@@ -170,7 +175,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
           <div className="sub">{sold} sản phẩm bán nhờ ads</div>
           <Delta cur={sold ? c.fee / sold : 0} prev={soldOld ? o.fee / soldOld : 0} label={prev.label} costUp />
         </div>
-        <MissingTile items={missingAccs.map((a) => ({ name: a.name, days: missingNow.get(a.id)! }))} />
+        <MissingTile items={missingAccs.map((a) => ({ id: a.id, name: a.name, days: missingNow.get(a.id)! }))} />
       </div>
 
       <div className="grid2 adsgrid">
@@ -180,8 +185,48 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
 
       <section className="card">
         <h2 style={{ marginTop: 0 }}>Chiến dịch theo acc</h2>
-        <CampaignTable rows={campList} idle={accRows.filter((a) => a.fee <= 0).map((a) => a.name)} />
+        <CampaignTable
+          rows={campList}
+          idle={accRows.filter((a) => a.fee <= 0).map((a) => (offAccs.some((x) => x.id === a.id) ? `${a.name} (không chạy ads)` : a.name))}
+        />
       </section>
+
+      {(zeroAccs.length > 0 || offAccs.length > 0) && (
+        <section className="card adsoff">
+          {zeroAccs.length > 0 && (
+            <>
+              <h2>Acc có phí ads $0 suốt 7 ngày</h2>
+              <p className="muted small">Nếu acc không chạy quảng cáo, đánh dấu để web và tiện ích thôi nhắc gửi ads.</p>
+              <div className="adsoffl">
+                {zeroAccs.map((a) => (
+                  <form key={a.id} action={setAdsOff} className="adsoffi">
+                    <input type="hidden" name="accountId" value={a.id} />
+                    <input type="hidden" name="off" value="1" />
+                    <span>{a.name}</span>
+                    <button className="btn small secondary">Không chạy ads</button>
+                  </form>
+                ))}
+              </div>
+            </>
+          )}
+          {offAccs.length > 0 && (
+            <>
+              <h2>Acc không chạy ads ({offAccs.length})</h2>
+              <p className="muted small">Không tính thiếu ads, tiện ích không nhắc. Bật lại thì chỉ nhắc gửi ads từ hôm nay trở đi.</p>
+              <div className="adsoffl">
+                {offAccs.map((a) => (
+                  <form key={a.id} action={setAdsOff} className="adsoffi">
+                    <input type="hidden" name="accountId" value={a.id} />
+                    <input type="hidden" name="off" value="0" />
+                    <span>{a.name}</span>
+                    <button className="btn small secondary">Bật lại ads</button>
+                  </form>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      )}
 
       <p className="muted">
         ROAS = Total sales ÷ Ad fees. Xem nhiều ngày: cộng dồn Impressions, Clicks, Sold, Sales, Ad fees rồi tính lại CTR, CPC, ROAS, ACOS; Budget và Listings

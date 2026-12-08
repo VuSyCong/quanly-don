@@ -3,7 +3,7 @@ import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { allowedAccountIds, requireUser } from "@/lib/auth";
 import { timeAgo } from "@/lib/format";
-import { HEALTH_STALE_DAYS, HEALTH_URL, assess, isStale, latestHealth, type Reason } from "@/lib/health";
+import { HEALTH_STALE_DAYS, assess, isStale, latestHealth, type Reason } from "@/lib/health";
 import type { HealthData, HealthRatio } from "@/db/schema";
 
 type SP = { f?: string; seller?: string };
@@ -74,11 +74,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       <header>
         <h1>Sức khoẻ acc</h1>
         <p className="muted">
-          Số từ trang Performance Dashboard của eBay. Mở{" "}
-          <a href={HEALTH_URL} target="_blank" rel="noreferrer">
-            trang này
-          </a>{" "}
-          trên trình duyệt của từng acc, tiện ích sẽ tự gửi số về (tiện ích 0.5.0 trở lên).
+          Số từ trang Performance Dashboard của eBay. Mở trang Performance Dashboard trên trình duyệt của từng acc, tiện ích sẽ tự gửi số về (tiện ích 0.5.0 trở lên).
         </p>
       </header>
       <div className="hsum">
@@ -328,10 +324,7 @@ function AccRow({ x, admin, open }: { x: Row; admin: boolean; open?: boolean }) 
             </section>
           )}
           <p className="muted small">
-            Cập nhật {timeAgo(x.h!.updatedAt)} ·{" "}
-            <a href={HEALTH_URL} target="_blank" rel="noreferrer">
-              Mở trang eBay
-            </a>
+            Cập nhật {timeAgo(x.h!.updatedAt)}
             {x.inr > 0 && (
               <>
                 {" "}
@@ -342,11 +335,7 @@ function AccRow({ x, admin, open }: { x: Row; admin: boolean; open?: boolean }) 
         </div>
       ) : (
         <div className="hdet muted">
-          Mở{" "}
-          <a href={HEALTH_URL} target="_blank" rel="noreferrer">
-            trang Performance Dashboard
-          </a>{" "}
-          trên trình duyệt của acc này (đã cài tiện ích 0.5.0) để gửi số về.
+          Mở trang Performance Dashboard trên trình duyệt của acc này (đã cài tiện ích 0.5.0) để gửi số về.
         </div>
       )}
     </details>

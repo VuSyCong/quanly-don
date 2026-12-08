@@ -57,6 +57,12 @@ export async function loadAlerts(user: { id: string; role: Role }): Promise<Aler
     if (hc.bad) out.unshift({ key: "health-bad", text: "acc có chỉ số eBay vượt ngưỡng", n: hc.bad, href: "/health?f=bad", tone: "bad" });
     if (hc.warn) out.push({ key: "health-warn", text: "acc có chỉ số eBay cần chú ý", n: hc.warn, href: "/health?f=bad", tone: "warn" });
   }
+  // Seller báo Fulfill về đơn chậm tracking
+  if (user.role === "ADMIN" || user.role === "SUBADMIN" || user.role === "FULFILL") {
+    const { openPingCount } = await import("./late");
+    const pc = await openPingCount(await allowedAccountIds(user));
+    if (pc) out.push({ key: "pings", text: "đơn seller báo chậm tracking, chờ Fulfill trả lời", n: pc, href: "/late?f=pinged", tone: "warn" });
+  }
   // Hỗ trợ khách: phiếu đang chờ người này (seller: trả lời khách / gửi tracking mới; fulfill: kiểm tra, đi lại)
   const { ISSUE_ROLES, issueCounts } = await import("./issues");
   if (ISSUE_ROLES.includes(user.role)) {

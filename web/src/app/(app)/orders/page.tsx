@@ -76,6 +76,14 @@ type SP = {
   page?: string;
 };
 
+const SIDE_ORDER = ["FRONT", "BACK", "SLEEVE_L", "SLEEVE_R", "OTHER"];
+/** Mỗi vị trí in lấy 1 file, theo thứ tự Trước → Sau → Tay. */
+function sideFiles<T extends { position: string }>(files: T[]) {
+  const m = new Map<string, T>();
+  for (const f of files) if (!m.has(f.position)) m.set(f.position, f);
+  return [...m.values()].sort((a, b) => SIDE_ORDER.indexOf(a.position) - SIDE_ORDER.indexOf(b.position));
+}
+
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<SP> }) {
   const user = await requireUser();
   const sp = await searchParams;
@@ -545,7 +553,6 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       <div className="form" style={{ gap: 10 }}>
                         {o.items.map((it) => {
                           const m = MATCH_LABEL[it.matchType];
-                          const df = it.design?.files.find((x) => x.position === "FRONT") ?? it.design?.files[0];
                           return (
                             <div key={it.id} className="itembox">
                               <div className="designrow">
@@ -554,10 +561,18 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                                   {it.imageUrl ? <img className="thumb lg" src={it.imageUrl} alt="" /> : <span className="thumb lg" />}
                                 </CompareTrigger>
                                 <CompareTrigger k={it.id}>
-                                  {df?.previewPath ? (
-                                    <div className="dprev small">
-                                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                                      <img src={fileUrl(df.previewPath)} alt="" />
+                                  {/* Mỗi mặt in một ảnh, có nhãn vị trí (Trước / Sau / Tay…) như bản rút gọn */}
+                                  {sideFiles(it.design?.files ?? []).length ? (
+                                    <div className="dsides">
+                                      {sideFiles(it.design!.files).map((f) => (
+                                        <div key={f.position} className="dside">
+                                          <div className="dprev small">
+                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                            {f.previewPath ? <img src={fileUrl(f.previewPath)} alt="" /> : <span className="muted small">—</span>}
+                                          </div>
+                                          <span className="pospill">{positionsLabel([f])}</span>
+                                        </div>
+                                      ))}
                                     </div>
                                   ) : (
                                     <div className="dprev small">

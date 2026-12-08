@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { setAdsOff } from "./actions";
 
 export type AccRow = { id: string; name: string; fee: number; sales: number; clicks: number; limited: boolean };
 
@@ -95,7 +96,7 @@ export function AccTable({ rows }: { rows: AccRow[] }) {
 }
 
 /** Ô "Acc thiếu ads": chỉ hiện số, bấm để xem acc nào thiếu ngày nào. */
-export function MissingTile({ items }: { items: { name: string; days: string[] }[] }) {
+export function MissingTile({ items }: { items: { id: string; name: string; days: string[] }[] }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -129,7 +130,7 @@ export function MissingTile({ items }: { items: { name: string; days: string[] }
               </button>
             </div>
             <p className="muted" style={{ marginTop: 0 }}>
-              Seller mở trang Advertising của acc, chọn từng ngày dưới đây rồi bấm gửi bằng tiện ích.
+              Seller mở trang Advertising của acc, chọn từng ngày dưới đây rồi bấm gửi bằng tiện ích. Acc nào không chạy quảng cáo thì bấm “Không chạy ads” để thôi nhắc.
             </p>
             <table className="table">
               <thead>
@@ -137,6 +138,7 @@ export function MissingTile({ items }: { items: { name: string; days: string[] }
                   <th>Acc eBay</th>
                   <th className="num">Số ngày</th>
                   <th>Ngày thiếu</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -145,6 +147,15 @@ export function MissingTile({ items }: { items: { name: string; days: string[] }
                     <td>{it.name}</td>
                     <td className="num">{it.days.length}</td>
                     <td>{it.days.map(dm).join(", ")}</td>
+                    <td>
+                      <form action={setAdsOff}>
+                        <input type="hidden" name="accountId" value={it.id} />
+                        <input type="hidden" name="off" value="1" />
+                        <button className="btn small secondary" title="Acc này không chạy quảng cáo: thôi nhắc gửi ads">
+                          Không chạy ads
+                        </button>
+                      </form>
+                    </td>
                   </tr>
                 ))}
               </tbody>

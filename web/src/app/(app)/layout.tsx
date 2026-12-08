@@ -14,6 +14,7 @@ import { Suspense } from "react";
 import { loadAlerts } from "@/lib/alerts";
 import { ISSUE_ROLES, issueCounts } from "@/lib/issues";
 import { healthCounts } from "@/lib/health";
+import { openPingCount } from "@/lib/late";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
@@ -36,6 +37,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   if (admin || seller) {
     const hc = await healthCounts(await allowedAccountIds(user));
     items.push({ href: "/health", match: "/health", label: "Sức khoẻ acc", icon: "pulse", count: hc.bad });
+  }
+  if (admin || user.role === "FULFILL") {
+    const pc = await openPingCount(await allowedAccountIds(user));
+    items.push({ href: "/late", match: "/late", label: "Đơn chậm tracking", icon: "clock", count: pc });
   }
   if (ISSUE_ROLES.includes(user.role)) {
     const ic = await issueCounts(user);

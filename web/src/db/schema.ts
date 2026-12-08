@@ -94,6 +94,10 @@ export const ebayAccounts = pgTable("ebay_accounts", {
   keyLast4: text("key_last4").notNull(),
   active: boolean("active").notNull().default(true),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  // Acc không chạy quảng cáo: không tính thiếu ads, tiện ích không nhắc
+  adsOff: boolean("ads_off").notNull().default(false),
+  // Bật lại ads từ ngày này (YYYY-MM-DD giờ Mỹ): chỉ nhắc thiếu ads từ ngày này trở đi
+  adsFrom: text("ads_from"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -644,3 +648,24 @@ export type HealthData = {
   level?: { refresh?: string; sites: string[]; current: string[]; forecast: string[] };
   metrics?: { refresh?: string; inad?: { current: number[]; forecast: number[] }; inr?: { current: number[]; forecast: number[] } };
 };
+
+// ── Seller báo Fulfill về đơn chậm tracking (ghi chú nhanh, Fulfill trả lời rồi đánh dấu đã xử lý) ──
+export const orderPings = pgTable(
+  "order_pings",
+  {
+    id: id(),
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ebayAccounts.id, { onDelete: "cascade" }),
+    note: text("note").notNull().default(""),
+    createdBy: text("created_by").references(() => users.id),
+    reply: text("reply"),
+    repliedBy: text("replied_by").references(() => users.id),
+    repliedAt: timestamp("replied_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("order_pings_order_idx").on(t.orderId), index("order_pings_open_idx").on(t.repliedAt)],
+);

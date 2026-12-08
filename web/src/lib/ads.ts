@@ -34,7 +34,9 @@ export async function adsStart() {
 /** Các ngày còn thiếu ads của 1 acc (từ ngày bắt đầu theo dõi, tối đa 30 ngày, đến hôm qua). */
 export async function missingDays(accountId: string) {
   const y = adsYesterday();
-  const from = [await adsStart(), addDays(y, -(MAX_BACK - 1))].sort().at(-1)!;
+  const acc = await db.query.ebayAccounts.findFirst({ where: eq(schema.ebayAccounts.id, accountId), columns: { adsOff: true, adsFrom: true } });
+  if (acc?.adsOff) return [];
+  const from = [await adsStart(), addDays(y, -(MAX_BACK - 1)), acc?.adsFrom ?? ""].sort().at(-1)!;
   if (from > y) return [];
   const have = await db
     .select({ day: adSpend.day })
@@ -51,7 +53,14 @@ export async function accountsMissingYesterday(accountIds: string[] | null) {
   const accs = await db
     .select({ id: schema.ebayAccounts.id, name: schema.ebayAccounts.name })
     .from(schema.ebayAccounts)
-    .where(and(eq(schema.ebayAccounts.active, true), accountIds ? (accountIds.length ? inArray(schema.ebayAccounts.id, accountIds) : sql`false`) : undefined));
+    .where(
+      and(
+        eq(schema.ebayAccounts.active, true),
+        eq(schema.ebayAccounts.adsOff, false),
+        sql`(${schema.ebayAccounts.adsFrom} is null or ${schema.ebayAccounts.adsFrom} <= ${y})`,
+        accountIds ? (accountIds.length ? inArray(schema.ebayAccounts.id, accountIds) : sql`false`) : undefined,
+      ),
+    );
   if (!accs.length) return [];
   const have = await db
     .select({ acc: adSpend.accountId })
@@ -201,4 +210,21 @@ export async function campaignRows(f: { from: string; to: string; accountIds: st
     .from(t)
     .where(and(gte(t.day, f.from), lte(t.day, f.to), f.accountIds ? (f.accountIds.length ? inArray(t.accountId, f.accountIds) : sql`false`) : undefined));
   return rows.map((r) => ({ ...r, sales: r.sales / 100, fees: r.fees / 100, budget: r.budget === null ? null : r.budget / 100 }));
+}
+
+/** Acc có ads 7 ngày gần nhất đều bằng 0 (gợi ý đánh dấu "không chạy ads"). */
+export async function zeroAdsAccounts(accountIds: string[]) {
+  if (!accountIds.length) return new Set<string>();
+  const y = adsYesterday();
+  const from = addDays(y, -6);
+  const rows = await db
+    .select({
+      acc: adSpend.accountId,
+      n: sql<number>`count(distinct ${adSpend.day})`.mapWith(Number),
+      fee: sql<number>`coalesce(sum(${adSpend.priorityFee} + ${adSpend.offsiteFee}), 0)`.mapWith(Number),
+    })
+    .from(adSpend)
+    .where(and(inArray(adSpend.accountId, accountIds), gte(adSpend.day, from), lte(adSpend.day, y)))
+    .groupBy(adSpend.accountId);
+  return new Set(rows.filter((r) => r.n >= 7 && r.fee === 0).map((r) => r.acc));
 }

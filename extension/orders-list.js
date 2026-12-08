@@ -5,6 +5,9 @@
   const Q = window.QLD;
   let lastKey = "";
   let known = {};
+  // Đơn đặt quá N ngày chưa có tracking trên eBay (cả acc)
+  let late = {};
+  let lateDays = 4;
   let timer = null;
 
   function orderRows() {
@@ -39,6 +42,28 @@
       b.textContent = "Cần get";
       b.className = "qld-badge qld-badge-need";
     }
+  }
+
+  const LATE_TEXT = { ADD: "Có tracking, cần add ngay", PRINTER: "Chờ nhà in", NOTSENT: "Chưa gửi nhà in" };
+  function lateBadge(tr, id) {
+    const cell = tr.querySelector(".order-status") || tr.querySelector(".actions-cell") || tr.cells[1] || tr.cells[0];
+    if (!cell) return;
+    let b = tr.querySelector(".qld-late");
+    const l = late[id];
+    if (!l) {
+      if (b) b.remove();
+      return;
+    }
+    if (!b) {
+      b = document.createElement("span");
+      b.className = "qld-late";
+      cell.appendChild(b);
+    }
+    let t = "Quá " + l.days + " ngày chưa có tracking · " + (LATE_TEXT[l.kind] || "");
+    if (l.kind !== "ADD") t += l.ping === "open" ? " · đã báo Fulfill" : l.ping === "replied" ? " · Fulfill: " + (l.reply || "đã xử lý") : " · chưa báo Fulfill";
+    b.textContent = t;
+    b.title = "Báo Fulfill / xem trả lời ở mục Việc cần làm trên web";
+    b.classList.toggle("qld-late-add", l.kind === "ADD");
   }
 
   function trackingButtons(id) {
@@ -158,22 +183,26 @@
       }
       Q.banner(null);
       known = r.data.known || {};
+      late = r.data.late || {};
+      lateDays = r.data.lateDays || 4;
     }
     const need = [];
     const track = [];
     for (const tr of orderRows()) {
       const id = idOf(tr);
       badge(tr, id);
+      lateBadge(tr, id);
       trackingButtons(id);
       const k = known[id];
       if (!k && !cancels[id]) need.push(id);
       if (k && k.tracking && k.status === "TRACKED") track.push(id);
     }
-    summary(need, track);
+    const lateShown = orderRows().map(idOf).filter((id) => late[id]);
+    summary(need, track, lateShown);
   }
 
   // Dòng tóm tắt cho seller: số đơn chưa get, số đơn cần add tracking (trong các đơn đang hiện trên trang)
-  const jump = { need: 0, track: 0 };
+  const jump = { need: 0, track: 0, late: 0 };
   function goTo(kind, ids) {
     if (!ids.length) return;
     const id = ids[jump[kind]++ % ids.length];
@@ -185,14 +214,15 @@
       setTimeout(() => r.classList.remove("qld-flash"), 1800);
     }
   }
-  function summary(need, track) {
+  function summary(need, track, lateShown) {
     let el = document.getElementById("qld-summary");
     if (!el) {
       el = document.createElement("div");
       el.id = "qld-summary";
       document.body.appendChild(el);
     }
-    el.className = need.length || track.length ? "" : "qld-allok";
+    const lateAll = Object.keys(late).length;
+    el.className = need.length || track.length || lateAll ? "" : "qld-allok";
     el.replaceChildren();
     const item = (n, text, kind, ids) => {
       const b = document.createElement("button");
@@ -206,6 +236,12 @@
       return b;
     };
     el.append(item(need.length, "đơn chưa get", "need", need), item(track.length, "đơn cần add tracking", "track", track));
+    if (lateAll) {
+      const lb = item(lateAll, "đơn quá " + lateDays + " ngày chưa có tracking", "late", lateShown);
+      lb.classList.add("qld-sum-late");
+      if (lateAll > lateShown.length) lb.title = lateShown.length ? "Bấm để nhảy tới đơn đang hiện trên trang (" + lateShown.length + "/" + lateAll + ")" : "Các đơn này không nằm trong trang đang xem";
+      el.append(lb);
+    }
     const note = document.createElement("span");
     note.className = "qld-sum-note";
     note.textContent = "trên trang này";

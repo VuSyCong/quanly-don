@@ -4,11 +4,10 @@ import { db, schema } from "./db";
 import { todayVN } from "./revenue";
 import { issues } from "@/db/schema";
 import { waitingCond } from "./issues";
+import { LATE_DAYS, lateCount } from "./late";
 
-const { orders, ebayAccounts, fulfillments } = schema;
+const { orders, ebayAccounts } = schema;
 const NOT_SHIPPED = sql`${orders.status} not in ('TRACKED','ADDED','DONE','CANCELLED')`;
-/** Đã gửi nhà in quá 4 ngày mà chưa có tracking. */
-export const NO_TRACK_DAYS = 4;
 
 export type TodoItem = { key: string; text: string; n: number; href: string; tone: "bad" | "warn" | "blue" };
 export type Daily = { key: string; label: string; done: boolean; detail: string; href: string; accs?: { name: string; ok: boolean; at: Date | null }[] };
@@ -41,11 +40,7 @@ export async function loadTodo(accountIds: string[] | null) {
     n(eq(orders.status, "FAILED")),
     // Đơn cá nhân hoá chưa có nội dung khách yêu cầu → cần hỏi khách
     n(eq(orders.personalized, true), or(isNull(orders.personalizationText), sql`btrim(${orders.personalizationText}) = ''`)!, NOT_SHIPPED, sql`${orders.status} <> 'ON_HOLD'`),
-    n(
-      inArray(orders.status, ["DRAFTED", "PRODUCING"]),
-      sql`exists (select 1 from ${fulfillments} f where f.order_id = ${orders.id} and f.kind = 'ORIGINAL' and f.active and f.external_id is not null
-        and f.tracking_number is null and f.created_at < now() - make_interval(days => ${NO_TRACK_DAYS}))`,
-    ),
+    lateCount(accountIds),
     db.select({ n: count() }).from(issues).where(and(inAcc(issues.accountId), waitingCond("SELLER"))).then((r) => r[0].n),
     db
       .select({ n: count() })
@@ -89,7 +84,7 @@ export async function loadTodo(accountIds: string[] | null) {
   if (soon) urgent.push({ key: "soon", text: "đơn hết hạn ship trong 24 giờ", n: soon, href: "/orders?ship=soon", tone: "warn" });
   if (hold) urgent.push({ key: "hold", text: "đơn tạm giữ (khách xin huỷ…)", n: hold, href: "/orders?tab=hold", tone: "warn" });
   if (unclear) urgent.push({ key: "unclear", text: "đơn cá nhân hoá chưa có nội dung khách — cần hỏi khách", n: unclear, href: "/orders?tab=design", tone: "warn" });
-  if (stale) urgent.push({ key: "stale", text: `đơn đã gửi nhà in hơn ${NO_TRACK_DAYS} ngày chưa có tracking`, n: stale, href: "/orders?tab=producing", tone: "warn" });
+  if (stale) urgent.push({ key: "late", text: `đơn đặt quá ${LATE_DAYS} ngày chưa có tracking trên eBay`, n: stale, href: "/late", tone: "warn" });
 
   const { healthCounts } = await import("./health");
   const hc = await healthCounts(accountIds);

@@ -43,3 +43,6 @@ tr.qld-flash td{background:#fff7d6 !important;transition:background .3s}
 #qld-ads .qld-ads-send{border:0;background:#2457d6;color:#fff;border-radius:8px;padding:6px 12px;font:600 13px system-ui,sans-serif;cursor:pointer;text-decoration:none;margin-left:4px}
 #qld-health{position:fixed;right:16px;bottom:16px;z-index:99999;background:#3b5bdb;color:#fff;border:0;border-radius:10px;padding:10px 14px;font:600 13px system-ui,sans-serif;cursor:pointer;box-shadow:0 8px 24px rgba(16,24,40,.2)}
 #qld-health:hover{background:#364fc7}
+.qld-late{display:inline-block;margin:4px 0 0 6px;padding:2px 8px;border-radius:10px;font:600 11.5px system-ui,sans-serif;background:#fef3f2;color:#b42318;border:1px solid #fecdca}
+.qld-late.qld-late-add{background:#fffaeb;color:#b54708;border-color:#fedf89}
+.qld-sum-late{background:#fef3f2;border-color:#fecdca;color:#b42318}

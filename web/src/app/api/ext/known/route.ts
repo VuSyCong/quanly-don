@@ -1,5 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { LATE_DAYS, lateOrders } from "@/lib/late";
 import { db, schema } from "@/lib/db";
 import { applyEbayCancel } from "@/lib/hold";
 import { accountFromRequest, checkPageAccount, corsHeaders, json, touchAccount } from "@/lib/extkey";
@@ -91,5 +92,15 @@ export async function POST(req: Request) {
     // eBay đang có số tracking khác số của web
     if (o.tracking && o.ebayTracking && !o.ebayTracking.split(", ").includes(norm(o.tracking))) k.mismatch = o.ebayTracking;
   }
-  return json({ known });
+  // Đơn đặt quá 4 ngày chưa có tracking trên eBay (cả acc, không chỉ các đơn đang hiện trên trang)
+  const late = await lateOrders([account.id], { limit: 200 });
+  const lateMap: Record<string, { days: number; kind: string; ping?: "open" | "replied"; reply?: string }> = {};
+  for (const o of late)
+    lateMap[o.ebayOrderId] = {
+      days: o.days,
+      kind: o.kind,
+      ping: o.ping ? (o.ping.repliedAt ? "replied" : "open") : undefined,
+      reply: o.ping?.reply ?? undefined,
+    };
+  return json({ known, late: lateMap, lateDays: LATE_DAYS });
 }

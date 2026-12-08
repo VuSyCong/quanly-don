@@ -857,3 +857,23 @@ label.pick input:focus-visible + .pickcard { outline: 2px solid var(--accent); o
   .hdet table { font-size: 12px; }
   .hlist details > summary { padding: 10px 12px; gap: 10px; }
 }
+.dsides { display: flex; gap: 6px; }
+.dside { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.adsoff h2 { font-size: 15px; margin: 0 0 4px; }
+.adsoff h2 + p { margin: 0 0 10px; }
+.adsoffl { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.adsoffi { display: inline-flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+/* Đơn chậm tracking */
+.tdexpand > summary { list-style: none; cursor: pointer; }
+.tdexpand > summary::-webkit-details-marker { display: none; }
+.tdexpand[open] > summary .mchev { transform: rotate(90deg); }
+.tdexpbody { padding: 4px 4px 12px; border-bottom: 1px solid var(--line); }
+.latelist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.latelist li { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.latelist li:last-child { border-bottom: 0; }
+.latelist img, .latelist .noimg { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex: none; background: var(--subtle); }
+.lmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.lping { display: flex; flex-direction: column; gap: 2px; background: var(--subtle); border-radius: 8px; padding: 6px 8px; }
+.lreply { color: var(--good); }
+.pingform { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
+.pingform input { flex: 1; min-width: 180px; }
