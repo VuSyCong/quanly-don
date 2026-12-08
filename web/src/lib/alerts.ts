@@ -50,6 +50,13 @@ export async function loadAlerts(user: { id: string; role: Role }): Promise<Aler
     const over = (await adsRows({ from: y, to: y, accountIds: allowed })).filter(overBudget);
     if (over.length) out.push({ key: "ads-over", text: "acc vượt ngân sách ads hôm qua", n: over.length, href: "/ads", tone: "bad" });
   }
+  // Sức khoẻ acc (trang Performance Dashboard eBay)
+  if (user.role === "ADMIN" || user.role === "SUBADMIN" || user.role === "SELLER") {
+    const { healthCounts } = await import("./health");
+    const hc = await healthCounts(await allowedAccountIds(user));
+    if (hc.bad) out.unshift({ key: "health-bad", text: "acc có chỉ số eBay vượt ngưỡng", n: hc.bad, href: "/health?f=bad", tone: "bad" });
+    if (hc.warn) out.push({ key: "health-warn", text: "acc có chỉ số eBay cần chú ý", n: hc.warn, href: "/health?f=bad", tone: "warn" });
+  }
   // Hỗ trợ khách: phiếu đang chờ người này (seller: trả lời khách / gửi tracking mới; fulfill: kiểm tra, đi lại)
   const { ISSUE_ROLES, issueCounts } = await import("./issues");
   if (ISSUE_ROLES.includes(user.role)) {

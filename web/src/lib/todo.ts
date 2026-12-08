@@ -91,7 +91,13 @@ export async function loadTodo(accountIds: string[] | null) {
   if (unclear) urgent.push({ key: "unclear", text: "đơn cá nhân hoá chưa có nội dung khách — cần hỏi khách", n: unclear, href: "/orders?tab=design", tone: "warn" });
   if (stale) urgent.push({ key: "stale", text: `đơn đã gửi nhà in hơn ${NO_TRACK_DAYS} ngày chưa có tracking`, n: stale, href: "/orders?tab=producing", tone: "warn" });
 
+  const { healthCounts } = await import("./health");
+  const hc = await healthCounts(accountIds);
+  if (hc.bad) urgent.unshift({ key: "health-bad", text: "acc có chỉ số eBay vượt ngưỡng (Sức khoẻ acc)", n: hc.bad, href: "/health?f=bad", tone: "bad" });
+
   const watch: TodoItem[] = [];
+  if (hc.warn) watch.push({ key: "health-warn", text: "acc có chỉ số eBay cần chú ý", n: hc.warn, href: "/health?f=bad", tone: "warn" });
+  if (hc.stale) watch.push({ key: "health-old", text: "acc chưa cập nhật Sức khoẻ acc tuần này", n: hc.stale, href: "/health?f=old", tone: "blue" });
   const over = adsY.filter(overBudget);
   if (over.length) watch.push({ key: "ads-over", text: "acc vượt ngân sách ads hôm qua", n: over.length, href: "/ads", tone: "bad" });
   const low = adsY.filter((r) => r.priorityFee + r.offsiteFee >= 1 && r.adSales / (r.priorityFee + r.offsiteFee) < 1.5);

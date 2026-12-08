@@ -1,6 +1,6 @@
 import { ROLE_LABEL } from "@/lib/format";
 import type { ReactNode } from "react";
-import { requireUser, isAdminLike } from "@/lib/auth";
+import { allowedAccountIds, requireUser, isAdminLike } from "@/lib/auth";
 import { canEditDesigns, canUploadDesigns } from "@/lib/designs";
 import { count, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -13,6 +13,7 @@ import { PullRefresh } from "@/components/PullRefresh";
 import { Suspense } from "react";
 import { loadAlerts } from "@/lib/alerts";
 import { ISSUE_ROLES, issueCounts } from "@/lib/issues";
+import { healthCounts } from "@/lib/health";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
@@ -32,6 +33,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   if (admin || user.role === "SELLER") items.push({ href: "/dashboard", match: "/dashboard", label: admin ? "Doanh thu" : "Thống kê đơn", icon: "chart" });
   items.push({ href: "/orders", match: "/orders", label: "Đơn hàng", icon: "truck" });
   if (admin || user.role === "SELLER") items.push({ href: "/ads", match: "/ads", label: "Quảng cáo", icon: "megaphone" });
+  if (admin || seller) {
+    const hc = await healthCounts(await allowedAccountIds(user));
+    items.push({ href: "/health", match: "/health", label: "Sức khoẻ acc", icon: "pulse", count: hc.bad });
+  }
   if (ISSUE_ROLES.includes(user.role)) {
     const ic = await issueCounts(user);
     items.push({ href: "/issues", match: "/issues", label: "Hỗ trợ khách", icon: "lifebuoy", count: ic.mine });

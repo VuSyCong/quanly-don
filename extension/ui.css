@@ -41,3 +41,5 @@ tr.qld-flash td{background:#fff7d6 !important;transition:background .3s}
 #qld-ads .qld-ads-text{font-weight:600;color:#93370d}
 #qld-ads .qld-ads-day{border:1px solid #fec84b;background:#fef0c7;color:#93370d;border-radius:999px;padding:2px 9px;font:600 12px system-ui,sans-serif;cursor:pointer}
 #qld-ads .qld-ads-send{border:0;background:#2457d6;color:#fff;border-radius:8px;padding:6px 12px;font:600 13px system-ui,sans-serif;cursor:pointer;text-decoration:none;margin-left:4px}
+#qld-health{position:fixed;right:16px;bottom:16px;z-index:99999;background:#3b5bdb;color:#fff;border:0;border-radius:10px;padding:10px 14px;font:600 13px system-ui,sans-serif;cursor:pointer;box-shadow:0 8px 24px rgba(16,24,40,.2)}
+#qld-health:hover{background:#364fc7}

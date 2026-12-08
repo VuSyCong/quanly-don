@@ -822,3 +822,38 @@ label.pick input:checked + .pickcard .pickic { background: var(--accent); color:
 label.pick input:checked + .pickcard b { color: var(--accent-ink); }
 label.pick input:focus-visible + .pickcard { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 760px) { .picks, .picks.two { grid-template-columns: 1fr; } }
+
+/* ── Sức khoẻ acc ── */
+.hsum { display: grid; grid-template-columns: repeat(2, minmax(0, 220px)); gap: 12px; margin-bottom: 12px; }
+.hsum .val small { font-size: 14px; color: var(--muted); font-weight: 500; }
+.hwarn { color: var(--warn); }
+.hsum .hwarn { font-size: 14px; font-weight: 600; }
+.hfilters { justify-content: space-between; margin-bottom: 12px; gap: 10px; }
+.hlist { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.hrow, .hgroup { border-bottom: 1px solid var(--line); }
+.hrow:last-child, .hgroup:last-child { border-bottom: 0; }
+.hlist details > summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 12px 14px; color: var(--ink); font-weight: 400; font-size: 14px; }
+.hlist details > summary::-webkit-details-marker { display: none; }
+.hlist details > summary:hover { background: var(--subtle); }
+.hgroup > .hrow { border-bottom: 0; border-top: 1px solid var(--line); }
+.hbar { width: 6px; align-self: stretch; min-height: 34px; border-radius: 3px; flex: none; background: var(--line); }
+.hbar.bad { background: var(--bad); } .hbar.warn { background: #f79009; } .hbar.ok { background: var(--good); } .hbar.old, .hbar.none { background: var(--input-line); }
+.hmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hsub { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrow[open] .hsub { white-space: normal; }
+.htags { display: flex; gap: 4px; flex: none; }
+.htag { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: var(--subtle); color: var(--muted); }
+.htag.good { background: var(--good-bg); color: var(--good); } .htag.warn { background: var(--warn-bg); color: var(--warn); } .htag.bad { background: var(--bad-bg); color: var(--bad); }
+.hdet { padding: 4px 14px 14px 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px 24px; }
+.hdet > p { grid-column: 1 / -1; margin: 0; }
+.hdet h3 { font-size: 13px; margin: 6px 0; }
+.hdet table { width: 100%; font-size: 13px; }
+.hdet th, .hdet td { padding: 5px 6px; }
+.hdet tr.hl td { background: #fffbeb; }
+.hdet section p { margin: 4px 0 0; }
+@media (max-width: 760px) {
+  .hsum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hdet { padding: 2px 12px 12px 12px; grid-template-columns: 1fr; }
+  .hdet table { font-size: 12px; }
+  .hlist details > summary { padding: 10px 12px; gap: 10px; }
+}

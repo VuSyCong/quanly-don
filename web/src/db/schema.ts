@@ -616,3 +616,31 @@ export const issueEventsRelations = relations(issueEvents, ({ one }) => ({
   issue: one(issues, { fields: [issueEvents.issueId], references: [issues.id] }),
   user: one(users, { fields: [issueEvents.userId], references: [users.id] }),
 }));
+
+// ── Sức khoẻ acc: số từ trang CBT Performance Dashboard (export.dashboard.ebay.com), tiện ích gửi về ──
+// Mỗi acc mỗi ngày giữ 1 bản (gửi lại trong ngày thì ghi đè) để xem xu hướng.
+export const accountHealth = pgTable(
+  "account_health",
+  {
+    id: id(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ebayAccounts.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    data: jsonb("data").$type<HealthData>().notNull(),
+    // BAD · WARN · OK (tính lúc lưu, để đếm nhanh cho chuông / việc cần làm)
+    risk: text("risk").notNull().default("OK"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("account_health_acc_day").on(t.accountId, t.day)],
+);
+
+export type HealthRatio = { rate: number; num: number; den: number };
+export type HealthData = {
+  user?: string;
+  bbe?: { status: string; next?: string; rows: { key: string; label: string; ratio: HealthRatio; market: number | null; window?: string }[] };
+  ship?: { status: string; window?: string; next?: string; rows: { label: string; ascan: HealthRatio; ontime: HealthRatio }[] };
+  level?: { refresh?: string; sites: string[]; current: string[]; forecast: string[] };
+  metrics?: { refresh?: string; inad?: { current: number[]; forecast: number[] }; inr?: { current: number[]; forecast: number[] } };
+};
