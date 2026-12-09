@@ -74,14 +74,13 @@ export async function sendToPink(orderIds: string[], userId: string, opts?: { sk
             continue;
           }
         }
-        const designType = per ? "RE_DESIGN" : "CLONE";
+        // Mọi loại đơn đều gửi CLONE (làm theo ảnh mẫu eBay)
+        const designType = "CLONE";
+        // Mô tả chỉ gồm: Item ID, màu áo, ghi chú của khách (đơn thường)
         const lines = [
           `Item ID: ${it.itemId}`,
-          it.variation ? `Biến thể: ${it.variation}` : "",
           it.color ? `Màu áo: ${it.color}` : "",
-          // Đơn cá nhân hoá: mô tả giống đơn thường; nội dung khách yêu cầu do người gửi tự ghi sau khi task lên draft
           !per && o.buyerNote ? `Ghi chú của khách: ${o.buyerNote}` : "",
-          `Đơn eBay: ${o.ebayOrderId}`,
         ].filter(Boolean);
         const img = bigImage(it.imageUrl);
         const body = {
@@ -185,6 +184,7 @@ export async function applyPinkTask(t: PinkTask) {
   if (!t?.ref_id) return;
   const req = await db.query.designRequests.findFirst({ where: eq(designRequests.refId, t.ref_id) });
   if (!req) return;
+  const reportErr = !!req.error?.startsWith("Báo kết quả kiểm tra");
   const amount = t.amount ?? t.pink;
   await db
     .update(designRequests)
@@ -193,7 +193,8 @@ export async function applyPinkTask(t: PinkTask) {
       // Nhận tin từ Pink thành công → lỗi cũ (mạng, báo kết quả, tải file lần trước) không còn ý nghĩa.
       // Nếu lần này tải file lỗi thì bên dưới sẽ ghi lỗi mới.
       // Riêng lỗi "báo kết quả kiểm tra" (Pink chưa nhận được Không đạt) thì giữ tới khi task done, để design không tự bật về Chờ kiểm tra.
-      error: req.error?.startsWith("Báo kết quả kiểm tra") && t.task_status !== "done" ? req.error : null,
+      // Pink đã ở needfix = Pink đã nhận "Không đạt" (kể cả khi lần báo trước bị lỗi) → bỏ lỗi đó.
+      error: reportErr && t.task_status !== "done" && t.task_status !== "needfix" ? req.error : null,
       taskId: t.task_id ?? req.taskId,
       amount: amount !== undefined && amount !== null && amount !== "" ? Number(amount).toFixed(2) : req.amount,
       lastSyncAt: new Date(),
@@ -237,7 +238,7 @@ export async function applyPinkTask(t: PinkTask) {
         await matchOrder(it.orderId);
       }
       await logActivity(null, "pink_design_received", d.id, { refId: req.refId });
-    } else if (links.join("|") !== prevLinks || existing.files.length === 0 || (existing.status === "REJECTED" && !req.error)) {
+    } else if (links.join("|") !== prevLinks || existing.files.length === 0 || (existing.status === "REJECTED" && (!req.error || reportErr))) {
       // Bản sửa sau khi trả lại (hoặc lần trước tải lỗi): thay file, chờ kiểm tra lại.
       // Design đang Không đạt mà Pink đã chuyển inreview/done = thợ đã sửa, kể cả khi ghi đè lên đúng link cũ.
       // (Lúc trả lại web đặt task về needfix; báo Pink lỗi thì req.error có giá trị nên không bị bật lại.)
@@ -245,6 +246,15 @@ export async function applyPinkTask(t: PinkTask) {
       const oldHash = await filesHash(d.files.map((f) => f.storagePath));
       const fresh = await downloadAll(d.id, links);
       const same = oldHash !== null && oldHash === (await filesHash(fresh.map((f) => f.storagePath)));
+      // Lần báo "Không đạt" sang Pink bị lỗi và file Pink vẫn y bản cũ: có thể Pink chưa nhận được kết quả
+      // → giữ Không đạt, bỏ file vừa tải (không bật design về Chờ kiểm tra với đúng bản đã bị trả lại)
+      if (reportErr && same && links.join("|") === prevLinks) {
+        for (const f of fresh) {
+          await removeUpload(f.storagePath);
+          await removeUpload(f.previewPath);
+        }
+        return;
+      }
       for (const f of d.files) {
         await removeUpload(f.storagePath);
         await removeUpload(f.previewPath);
@@ -307,7 +317,15 @@ export async function syncPink(source: string, opts?: { skipRecentMin?: number }
         isNotNull(designRequests.refId),
         notInArray(designRequests.status, ["done", "archived", "cancelled"]),
         // Task vừa cập nhật (webhook / lần làm mới trước) thì bỏ qua, trừ task đang lỗi
-        since ? or(isNull(designRequests.lastSyncAt), lt(designRequests.lastSyncAt, since), isNotNull(designRequests.error)) : undefined,
+        since
+          ? or(
+              isNull(designRequests.lastSyncAt),
+              lt(designRequests.lastSyncAt, since),
+              isNotNull(designRequests.error),
+              // Design đang Không đạt: luôn hỏi lại để nhận bản sửa ngay
+              sql`exists (select 1 from designs d where d.id = ${designRequests.designId} and d.status = 'REJECTED')`,
+            )
+          : undefined,
       ),
     );
   let ok = 0;
@@ -413,8 +431,8 @@ export async function fixStuckPinkRevisions() {
     .where(
       and(
         isNotNull(designRequests.refId),
-        isNull(designRequests.error),
-        inArray(designRequests.status, ["inreview", "done"]),
+        or(isNull(designRequests.error), sql`${designRequests.error} like 'Báo kết quả kiểm tra%'`),
+        inArray(designRequests.status, ["inreview", "done", "needfix"]),
         eq(designs.status, "REJECTED"),
       ),
     );

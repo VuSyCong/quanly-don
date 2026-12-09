@@ -1,20 +1,21 @@
 import Link from "next/link";
-import { desc } from "drizzle-orm";
+import { desc, ilike, or } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { getPinkSettings, getSetting } from "@/lib/settings";
 import type { DriveSettings } from "@/lib/drivefolder";
 import { PINK_STATUS_LABEL, boardList, productTypeList, type PinkBoard, type PinkProductType } from "@/lib/pink";
 import { timeAgo } from "@/lib/format";
-import { CopyBtn } from "@/components/CopyBtn";
+import { CopyBtn, CopyIcon } from "@/components/CopyBtn";
 import { SyncNowButton } from "../printify/forms";
-import { newWebhookKey, savePinkDefaults } from "./actions";
+import { newWebhookKey, refreshPinkTask, savePinkDefaults } from "./actions";
 import { DesignFeeForm, DriveKeyForm, PinkTokenForm, RetryPinkButton } from "./forms";
 import { designFeeUsd } from "@/lib/revenue";
 import { ConnError, ConnTabs } from "@/components/ConnTabs";
 
-export default async function PinkPage() {
+export default async function PinkPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   await requireUser(["ADMIN"]);
+  const q = ((await searchParams).q ?? "").trim();
   const s = await getPinkSettings();
   let boards: PinkBoard[] = [];
   let types: PinkProductType[] = [];
@@ -30,7 +31,16 @@ export default async function PinkPage() {
   const drive = (await getSetting<DriveSettings>("gdrive")) ?? {};
   const fee = await designFeeUsd();
   const hook = `${(process.env.APP_URL ?? "").replace(/\/+$/, "")}/api/pink/webhook`;
-  const recent = await db.query.designRequests.findMany({ orderBy: [desc(schema.designRequests.createdAt)], limit: 30 });
+  // Tìm theo Ref ID, Task ID (mã hiện bên Pink) hoặc tên sản phẩm
+  const like = `%${q.replace(/[%_]/g, "")}%`;
+  const recent = await db.query.designRequests.findMany({
+    where: q
+      ? or(ilike(schema.designRequests.refId, like), ilike(schema.designRequests.taskId, like), ilike(schema.designRequests.title, like))
+      : undefined,
+    orderBy: [desc(schema.designRequests.createdAt)],
+    limit: q ? 100 : 30,
+    with: { design: { columns: { status: true } } },
+  });
 
   return (
     <>
@@ -118,7 +128,16 @@ export default async function PinkPage() {
               <CopyBtn text={hook} />
             </dd>
             <dt>API Key</dt>
-            <dd>{s.webhookKey ? <CopyBtn text={s.webhookKey} /> : <span className="muted">Chưa tạo</span>}</dd>
+            <dd>
+              {s.webhookKey ? (
+                <span className="copywrap">
+                  <span>whk_…{s.webhookKey.slice(-4)}</span>
+                  <CopyIcon text={s.webhookKey} title="Copy key webhook (dán vào PinkDesign → Webhooks)" />
+                </span>
+              ) : (
+                <span className="muted">Chưa tạo</span>
+              )}
+            </dd>
           </dl>
           <form action={newWebhookKey} style={{ marginTop: 10 }}>
             <button className="btn small secondary">{s.webhookKey ? "Tạo key webhook mới" : "Tạo key webhook"}</button>
@@ -134,6 +153,15 @@ export default async function PinkPage() {
         </section>
       </div>
 
+      <form method="get" className="row" style={{ margin: "16px 0 8px" }}>
+        <input name="q" defaultValue={q} placeholder="Tìm theo Ref ID, Task ID (mã bên Pink) hoặc tên sản phẩm" style={{ flex: 1, maxWidth: 460 }} />
+        <button className="btn small secondary">Tìm</button>
+        {q && (
+          <Link href="/admin/pinkdesign" className="small">
+            Bỏ tìm
+          </Link>
+        )}
+      </form>
       <section className="tablewrap">
         <table>
           <thead>
@@ -141,16 +169,17 @@ export default async function PinkPage() {
               <th>Task</th>
               <th>Sản phẩm</th>
               <th>Trạng thái</th>
-              <th>Phí</th>
+              <th>Phí (theo Pink)</th>
               <th>Design</th>
               <th>Gửi lúc</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
             {recent.length === 0 && (
               <tr>
-                <td colSpan={6} className="muted">
-                  Chưa gửi task nào.
+                <td colSpan={7} className="muted">
+                  {q ? "Không tìm thấy task nào." : "Chưa gửi task nào."}
                 </td>
               </tr>
             )}
@@ -158,6 +187,11 @@ export default async function PinkPage() {
               <tr key={r.id}>
                 <td>
                   <CopyBtn text={r.refId ?? "—"} />
+                  {r.taskId && (
+                    <div className="muted small">
+                      Task ID {r.taskId} <CopyIcon text={r.taskId} title="Copy Task ID" />
+                    </div>
+                  )}
                   <div className="muted small">{r.designType}</div>
                 </td>
                 <td style={{ maxWidth: 360 }}>
@@ -167,10 +201,27 @@ export default async function PinkPage() {
                 <td>
                   {PINK_STATUS_LABEL[r.status ?? ""] ?? r.status}
                   {r.error && <div className="badge bad">{r.error}</div>}
+                  {whyText(r) && <div className="muted small">{whyText(r)}</div>}
                 </td>
-                <td>{r.amount ? `$${r.amount}` : "—"}</td>
-                <td>{r.designId ? <Link href={`/designs/${r.designId}`}>Xem</Link> : "—"}</td>
-                <td className="muted">{timeAgo(r.createdAt)}</td>
+                <td>{fee2(r.amount)}</td>
+                <td>
+                  {r.designId ? <Link href={`/designs/${r.designId}`}>Xem</Link> : "—"}
+                  {r.design && <div className="muted small">{DESIGN_STATE[r.design.status] ?? r.design.status}</div>}
+                </td>
+                <td className="muted">
+                  {timeAgo(r.createdAt)}
+                  {r.lastSyncAt && <div className="small">hỏi Pink {timeAgo(r.lastSyncAt)}</div>}
+                </td>
+                <td>
+                  {r.refId && !["done", "archived", "cancelled"].includes(r.status ?? "") && (
+                    <form action={refreshPinkTask}>
+                      <input type="hidden" name="refId" value={r.refId} />
+                      <button className="btn small secondary" title="Hỏi lại Pink trạng thái task này ngay">
+                        Hỏi lại Pink
+                      </button>
+                    </form>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -178,4 +229,26 @@ export default async function PinkPage() {
       </section>
     </>
   );
+}
+
+const DESIGN_STATE: Record<string, string> = { CHECKING: "Chờ kiểm tra", ACTIVE: "Đã duyệt", REJECTED: "Không đạt", ARCHIVED: "Ngừng dùng" };
+
+/** Phí Pink trả về: số lớn (≥ 1000) là tiền VND, số nhỏ là USD. Trang Doanh thu không dùng số này (dùng phí cố định ở trên). */
+function fee2(a: string | null) {
+  if (!a) return "—";
+  const n = Number(a);
+  if (!Number.isFinite(n)) return a;
+  return n >= 1000 ? `${Math.round(n).toLocaleString("vi-VN")} đ` : `$${n.toFixed(2)}`;
+}
+
+/** Vì sao task chưa / không cập nhật lên web. */
+function whyText(r: { status: string | null; error: string | null; designId: string | null; design?: { status: string } | null; raw: unknown }) {
+  const st = r.status ?? "";
+  const last = (r.raw as { last?: { design_files?: string[]; designs?: string } } | null)?.last;
+  const hasFiles = !!(last?.design_files?.length || /https?:\/\//.test(last?.designs ?? ""));
+  if (st === "needfix") return r.design?.status === "REJECTED" ? "Chờ thợ Pink nộp bản sửa" : "";
+  if (["inreview", "done"].includes(st) && !hasFiles) return "Pink chưa đính kèm file design";
+  if (["inreview", "done"].includes(st) && r.design?.status === "REJECTED") return "Pink đã nộp, web chưa nhận bản sửa — bấm Hỏi lại Pink";
+  if (!r.designId && ["draft", "new", "todo", "doing", "pink_check", ""].includes(st)) return "Pink đang làm";
+  return "";
 }

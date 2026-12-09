@@ -80,3 +80,21 @@ export async function saveDesignFee(_p: State, formData: FormData): Promise<Stat
   revalidatePath("/dashboard");
   return { ok: `Đã lưu phí design $${usd} / yêu cầu.` };
 }
+
+/** Hỏi lại Pink trạng thái 1 task ngay (không chờ đồng bộ / webhook). */
+export async function refreshPinkTask(fd: FormData) {
+  const user = await requireUser(["ADMIN"]);
+  const refId = String(fd.get("refId") ?? "");
+  if (!refId) return;
+  const { getTask } = await import("@/lib/pink");
+  const { applyPinkTask } = await import("@/lib/designreq");
+  try {
+    await applyPinkTask(await getTask(refId));
+  } catch (e) {
+    const { db, schema } = await import("@/lib/db");
+    const { eq } = await import("drizzle-orm");
+    await db.update(schema.designRequests).set({ error: (e as Error).message, lastSyncAt: new Date() }).where(eq(schema.designRequests.refId, refId));
+  }
+  await logActivity(user.id, "pink_refresh_task", refId);
+  revalidatePath("/admin/pinkdesign");
+}
