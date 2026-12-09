@@ -117,7 +117,8 @@ export async function POST(req: Request) {
       // Phôi do fulfill chọn trên web: bỏ qua phôi tiện ích gửi lên (kể cả bản tiện ích cũ)
       const { productTypeId: _ignored, color, size, ...rest } = it;
       void _ignored;
-      const match0 = current.find((c) => c.itemId === it.itemId && (c.transactionId ?? null) === (it.transactionId ?? null));
+      // Dòng tách ra (splitFrom) không có trên eBay: chỉ khớp với dòng gốc
+      const match0 = current.find((c) => !c.splitFrom && c.itemId === it.itemId && (c.transactionId ?? null) === (it.transactionId ?? null));
       // Món mới: lấy lại phôi fulfill đã chọn cho Item ID này lần trước (nếu phôi còn)
       let productTypeId: string | null = match0?.productTypeId ?? null;
       if (!match0) {
@@ -138,9 +139,13 @@ export async function POST(req: Request) {
           .where(and(sql`${orderItems.imageUrl} like ${"%/g/" + guid + "/%"}`, ne(orderItems.itemId, it.itemId)));
         if (n >= 2) values.imageUrl = null;
       }
-      const match = current.find(
-        (c) => c.itemId === it.itemId && (c.transactionId ?? null) === (it.transactionId ?? null),
-      );
+      const match = match0;
+      // Dòng gốc đã tách: giữ số lượng / màu / size đã chia trên web
+      if (match?.split) {
+        delete values.quantity;
+        delete values.color;
+        delete values.size;
+      }
       // Ảnh đổi thì tính lại dấu ảnh
       if (match && (match.imageUrl ?? null) !== ((values.imageUrl as string | null | undefined) ?? null)) values.imageHash = null;
       if (match) await tx.update(orderItems).set(values).where(eq(orderItems.id, match.id));

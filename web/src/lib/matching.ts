@@ -213,14 +213,15 @@ function suggest(item: { title: string; imageHash: string | null; rejectedDesign
 export function deriveStatus(
   current: OrderStatus,
   personalized: boolean,
-  items: { matchType: MatchType; designId: string | null; designStatus?: string | null }[],
+  items: { matchType: MatchType; designId: string | null; designStatus?: string | null; split?: boolean }[],
 ): OrderStatus {
   if (!PRE_PRODUCTION.includes(current)) return current;
   // Design bị trả lại / ngừng dùng coi như chưa có
   const ok = (i: (typeof items)[number]) =>
     !!i.designId &&
     (i.designStatus === "ACTIVE" || i.designStatus === "CHECKING") &&
-    (personalized ? i.matchType === "ORDER" : ["EXACT", "CONFIRMED", "ORDER"].includes(i.matchType));
+    // Đơn cá nhân hoá / dòng đã tách: mỗi dòng phải được xác nhận design riêng (ORDER)
+    (personalized || i.split ? i.matchType === "ORDER" : ["EXACT", "CONFIRMED", "ORDER"].includes(i.matchType));
   if (items.length && items.every(ok)) {
     return items.some((i) => i.designStatus === "CHECKING") ? "CHECKING" : "READY";
   }
@@ -246,7 +247,7 @@ export async function matchOrder(orderId: string, lib?: Library) {
     : [];
   const exact = new Map(exactRows.map((r) => [r.itemId, r.designId]));
 
-  const result: { matchType: MatchType; designId: string | null; designStatus?: string | null }[] = [];
+  const result: { matchType: MatchType; designId: string | null; designStatus?: string | null; split?: boolean }[] = [];
   for (const it of order.items) {
     let matchType: MatchType = it.matchType;
     let designId = it.designId;
@@ -295,7 +296,7 @@ export async function matchOrder(orderId: string, lib?: Library) {
       const d = await db.query.designs.findFirst({ where: eq(designs.id, designId), columns: { status: true } });
       designStatus = d?.status ?? null;
     }
-    result.push({ matchType, designId, designStatus });
+    result.push({ matchType, designId, designStatus, split: it.split });
   }
 
   const status = deriveStatus(order.status, order.personalized, result);

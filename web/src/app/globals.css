@@ -877,3 +877,8 @@ label.pick input:focus-visible + .pickcard { outline: 2px solid var(--accent); o
 .lreply { color: var(--good); }
 .pingform { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
 .pingform input { flex: 1; min-width: 180px; }
+/* Tách sản phẩm */
+.splitrow { gap: 8px; margin: 4px 0; }
+.splitform { display: flex; flex-direction: column; gap: 8px; max-width: 560px; width: 100%; }
+.splitform label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.splitnote { margin-bottom: 12px; display: flex; flex-direction: column; gap: 4px; }

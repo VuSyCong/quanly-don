@@ -488,6 +488,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       {first && first.quantity > 1 && <b className="small">×{first.quantity}</b>}
                       {o.items.length > 1 && <span className="muted small">+{o.items.length - 1} món</span>}
                       {o.personalized && <span className="badge blue">Cá nhân hoá</span>}
+                  {o.items.some((i) => i.split) && <span className="badge blue">✂ Nhiều mẫu</span>}
+                      {o.items.some((i) => i.split) && <span className="badge blue">✂ Nhiều mẫu</span>}
                       {openIssues.has(o.id) && (
                         <span className="badge bad" title={ISSUE_TYPES[openIssues.get(o.id)!.type as keyof typeof ISSUE_TYPES]}>
                           ⚠ Khách báo

@@ -23,6 +23,9 @@ import { placeAtOf } from "@/lib/fulfill2";
 import { timeAgo } from "@/lib/format";
 import { ISSUE_ROLES, ISSUE_STATUS, ISSUE_TYPES } from "@/lib/issues";
 import { NewIssueForm } from "../../issues/forms";
+import { SplitForm } from "./SplitForm";
+import { unsplitItem } from "./split";
+import { PRE_PRODUCTION } from "@/lib/matching";
 
 export default async function OrderDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ issue?: string }> }) {
   const user = await requireUser();
@@ -38,7 +41,14 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   });
   const allowed = await allowedAccountIds(user);
   if (!order || (allowed && !allowed.includes(order.accountId))) notFound();
+  // Dòng tách ra đứng ngay sau dòng gốc
+  {
+    const roots = order.items.filter((x) => !x.splitFrom);
+    order.items = roots.flatMap((r) => [r, ...order.items.filter((x) => x.splitFrom === r.id)]).concat(order.items.filter((x) => x.splitFrom && !roots.some((r) => r.id === x.splitFrom)));
+  }
   const st = STATUS_LABEL[order.status];
+  // Tách sản phẩm: seller, fulfill, admin; chỉ khi đơn chưa gửi nhà in
+  const splitter = ["ADMIN", "SUBADMIN", "SELLER", "FULFILL"].includes(user.role) && PRE_PRODUCTION.includes(order.status);
   const issueUser = ISSUE_ROLES.includes(user.role);
   const orderIssues = issueUser
     ? await db.query.issues.findMany({ where: eq(schema.issues.orderId, order.id), orderBy: desc(schema.issues.createdAt) })
@@ -116,6 +126,22 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
         </p>
       </header>
 
+      {order.splitNote && (
+        <div className="notice splitnote">
+          <strong>✂ Đơn đã tách sản phẩm</strong>
+          <div style={{ whiteSpace: "pre-wrap" }}>{order.splitNote}</div>
+          {order.splitImages.length > 0 && (
+            <div className="evimgs">
+              {order.splitImages.map((p) => (
+                <a key={p} href={fileUrl(p)} target="_blank" rel="noreferrer">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={fileUrl(p)} alt="" />
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {orderIssues.length > 0 && (
         <div className={`notice ${orderIssues.some((i) => i.status !== "DONE") ? "warn" : ""} issuebox`}>
           {orderIssues.map((i) => (
@@ -176,7 +202,8 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
             {order.items.map((it) => {
               const m = MATCH_LABEL[it.matchType];
               const front = it.design?.files.find((f) => f.position === "FRONT") ?? it.design?.files[0];
-              const templateOnly = order.personalized && it.matchType === "EXACT";
+              const templateOnly = (order.personalized && it.matchType === "EXACT") || (it.split && (it.matchType === "EXACT" || it.matchType === "CONFIRMED"));
+              const kids = order.items.filter((x) => x.splitFrom === it.id).length;
               return (
                 <div key={it.id} className="itembox">
                   <div className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
@@ -192,11 +219,25 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
                       </div>
                     </div>
                     <span className={`badge ${templateOnly ? "warn" : m.tone}`}>
-                      {templateOnly ? "Có mẫu gốc, cần design riêng" : m.text}
+                      {templateOnly ? (it.split ? "Dòng tách: xác nhận design cho dòng này" : "Có mẫu gốc, cần design riêng") : m.text}
                       {it.matchType === "POSSIBLE" ? ` · ${matchScoreLabel(it.matchScore, it.matchImageScore)}` : ""}
                     </span>
                   </div>
 
+                  {(it.split || (splitter && it.quantity > 1 && !activeF)) && (
+                    <div className="row splitrow">
+                      {it.split && <span className="badge blue">{it.splitFrom ? "Dòng tách ra" : `Dòng gốc · đã tách thêm ${kids} dòng`}</span>}
+                      {splitter && !activeF && !it.splitFrom && it.quantity > 1 && <SplitForm orderItemId={it.id} quantity={it.quantity} />}
+                      {splitter && !activeF && it.split && !it.splitFrom && (
+                        <form action={unsplitItem}>
+                          <input type="hidden" name="orderItemId" value={it.id} />
+                          <button className="btn small secondary" title="Gộp các dòng tách ra về lại dòng này">
+                            Bỏ tách
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  )}
                   {it.designRequest && !(it.designId && ["EXACT", "CONFIRMED", "ORDER"].includes(it.matchType)) && (
                     <div className="muted">
                       PinkDesign task <strong>{it.designRequest.refId}</strong> ·{" "}
@@ -268,7 +309,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
                             {templateOnly && (
                               <form action={confirmMatch}>
                                 <input type="hidden" name="orderItemId" value={it.id} />
-                                <button className="btn small secondary">Dùng luôn mẫu gốc cho đơn này</button>
+                                <button className="btn small secondary">{it.split ? "Dùng mẫu này cho dòng này" : "Dùng luôn mẫu gốc cho đơn này"}</button>
                               </form>
                             )}
                             {it.matchType !== "POSSIBLE" && (
@@ -285,15 +326,15 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
 
                   {(editor || designer) && (it.matchType === "NONE" || it.matchType === "POSSIBLE" || templateOnly || it.design?.status === "REJECTED") && (
                     <details>
-                      <summary>{order.personalized ? "Tải design riêng cho đơn này" : "Tải design mới / chọn design có sẵn"}</summary>
+                      <summary>{order.personalized || it.split ? "Tải design riêng cho dòng này / chọn design có sẵn" : "Tải design mới / chọn design có sẵn"}</summary>
                       <div className="form" style={{ marginTop: 10 }}>
-                        {editor && !order.personalized && <LinkDesignForm orderItemId={it.id} />}
+                        {editor && (!order.personalized || it.split) && <LinkDesignForm orderItemId={it.id} />}
                         {designer && <p className="muted" style={{ margin: 0 }}>Design bạn tải lên sẽ chờ fulfill kiểm tra.</p>}
                         <DesignUpload
                           mode="new"
                           orderItemId={it.id}
-                          defaultTitle={order.personalized ? `${it.title} – ${order.ebayOrderId}` : it.title}
-                          personalized={order.personalized}
+                          defaultTitle={order.personalized || it.split ? `${it.title} – ${order.ebayOrderId}` : it.title}
+                          personalized={order.personalized || it.split}
                         />
                       </div>
                     </details>

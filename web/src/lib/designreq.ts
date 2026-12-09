@@ -52,7 +52,7 @@ export async function sendToPink(orderIds: string[], userId: string, opts?: { sk
     const need = o.items.filter((it) => {
       if (it.designRequest && isOpen(it.designRequest.status) && !it.designRequest.error) return false;
       const good = it.designId && (it.design?.status === "ACTIVE" || it.design?.status === "CHECKING");
-      return o.personalized ? !(good && it.matchType === "ORDER") : !(good && ["EXACT", "CONFIRMED", "ORDER"].includes(it.matchType));
+      return o.personalized || it.split ? !(good && it.matchType === "ORDER") : !(good && ["EXACT", "CONFIRMED", "ORDER"].includes(it.matchType));
     });
     if (!need.length) {
       results.push({ ...base, ok: false, message: "Đơn đã có design hoặc đã gửi PinkDesign rồi." });
@@ -61,8 +61,10 @@ export async function sendToPink(orderIds: string[], userId: string, opts?: { sk
     const sent: string[] = [];
     try {
       for (const it of need) {
+        // Đơn cá nhân hoá hoặc dòng đã tách: design riêng cho đơn
+        const per = o.personalized || it.split;
         // Cùng Item ID (không cá nhân hoá) đang có task mở → dùng chung, không tạo thêm
-        if (!o.personalized) {
+        if (!per) {
           const open = await db.query.designRequests.findFirst({
             where: and(eq(designRequests.itemId, it.itemId), eq(designRequests.personalized, false), or(isNull(designRequests.status), notInArray(designRequests.status, PINK_CLOSED))),
           });
@@ -72,18 +74,18 @@ export async function sendToPink(orderIds: string[], userId: string, opts?: { sk
             continue;
           }
         }
-        const designType = o.personalized ? "RE_DESIGN" : "CLONE";
+        const designType = per ? "RE_DESIGN" : "CLONE";
         const lines = [
           `Item ID: ${it.itemId}`,
           it.variation ? `Biến thể: ${it.variation}` : "",
           it.color ? `Màu áo: ${it.color}` : "",
           // Đơn cá nhân hoá: mô tả giống đơn thường; nội dung khách yêu cầu do người gửi tự ghi sau khi task lên draft
-          !o.personalized && o.buyerNote ? `Ghi chú của khách: ${o.buyerNote}` : "",
+          !per && o.buyerNote ? `Ghi chú của khách: ${o.buyerNote}` : "",
           `Đơn eBay: ${o.ebayOrderId}`,
         ].filter(Boolean);
         const img = bigImage(it.imageUrl);
         const body = {
-          title: (o.personalized ? `${o.ebayOrderId} – ${it.title}` : it.title).slice(0, 250),
+          title: (per ? `${o.ebayOrderId} – ${it.title}${it.split ? ` (${it.color ?? ""} ${it.size ?? ""} ×${it.quantity})` : ""}` : it.title).slice(0, 250),
           description: lines.join("\n"),
           board_id: s.boardId,
           ...(s.productType ? { product_type: s.productType } : {}),
@@ -101,8 +103,8 @@ export async function sendToPink(orderIds: string[], userId: string, opts?: { sk
             itemId: it.itemId,
             title: it.title,
             designType,
-            personalized: o.personalized,
-            forOrderId: o.personalized ? o.id : null,
+            personalized: per,
+            forOrderId: per ? o.id : null,
             createdBy: userId,
             raw: { request: body },
           })

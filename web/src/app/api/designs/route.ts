@@ -37,7 +37,7 @@ export async function POST(req: Request) {
   const orderItemId = String(form.get("orderItemId") ?? "");
   const item = orderItemId ? await orderItemForUser(user, orderItemId) : null;
   if (orderItemId && !item) return Response.json({ error: "Không tìm thấy sản phẩm trong đơn." }, { status: 404 });
-  const forOrder = !!item && item.order.personalized;
+  const forOrder = !!item && (item.order.personalized || item.split);
 
   const title = String(form.get("title") ?? "").trim() || item?.title || "";
   if (!title) return Response.json({ error: "Nhập tên design." }, { status: 400 });

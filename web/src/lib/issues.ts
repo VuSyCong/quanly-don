@@ -93,6 +93,11 @@ export async function addEvent(issueId: string, userId: string | null, kind: str
 
 /** Lưu ảnh khách gửi / ảnh chụp lỗi đính kèm phiếu (giữ lâu dài cùng phiếu). */
 export async function saveIssueImages(issueId: string, formData: FormData): Promise<string[]> {
+  return saveShots(path.join("issues", issueId.slice(0, 12)), formData);
+}
+
+/** Lưu tối đa 5 ảnh (ô "shots" của form) vào UPLOAD_DIR/<dir>, trả về đường dẫn tương đối. */
+export async function saveShots(dir: string, formData: FormData): Promise<string[]> {
   const files = formData.getAll("shots").filter((f): f is File => typeof f === "object" && f !== null && "arrayBuffer" in f);
   const out: string[] = [];
   for (const f of files.slice(0, 5)) {
@@ -104,7 +109,7 @@ export async function saveIssueImages(issueId: string, formData: FormData): Prom
         .flatten({ background: "#ffffff" })
         .jpeg({ quality: 85 })
         .toBuffer();
-      const rel = path.join("issues", issueId.slice(0, 12), `${Date.now().toString(36)}-${randomBytes(3).toString("hex")}.jpg`);
+      const rel = path.join(dir, `${Date.now().toString(36)}-${randomBytes(3).toString("hex")}.jpg`);
       const abs = resolveUpload(rel)!;
       await mkdir(path.dirname(abs), { recursive: true });
       await writeFile(abs, buf);

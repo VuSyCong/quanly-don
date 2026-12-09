@@ -135,6 +135,9 @@ export const orders = pgTable(
     earnings: numeric("earnings", { precision: 12, scale: 2 }),
     currency: text("currency"),
     buyerNote: text("buyer_note"),
+    // Ghi chú khi tách sản phẩm ("khách yêu cầu nhiều mẫu khác nhau") + ảnh tin nhắn của khách
+    splitNote: text("split_note"),
+    splitImages: jsonb("split_images").$type<string[]>().notNull().default([]),
     personalized: boolean("personalized").notNull().default(false),
     personalizationText: text("personalization_text"),
     status: orderStatusEnum("status").notNull().default("NEW"),
@@ -190,6 +193,11 @@ export const orderItems = pgTable(
     size: text("size"),
     // Yêu cầu làm design đã gửi bên thiết kế (PinkDesign)
     designRequestId: text("design_request_id").references(() => designRequests.id, { onDelete: "set null" }),
+    // Tách sản phẩm (khách mua nhiều cái nhưng muốn mẫu / màu / size khác nhau):
+    // split = dòng thuộc nhóm đã tách (cả dòng gốc lẫn dòng tách ra) → design gắn riêng cho đơn, không học theo Item ID;
+    // splitFrom = id dòng gốc (chỉ dòng tách ra). Đồng bộ từ eBay bỏ qua dòng tách ra và không ghi đè số lượng / màu / size dòng gốc.
+    split: boolean("split").notNull().default(false),
+    splitFrom: text("split_from"),
   },
   (t) => [
     index("order_items_order_idx").on(t.orderId),

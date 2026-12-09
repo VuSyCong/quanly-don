@@ -36,7 +36,7 @@ export async function confirmMatch(formData: FormData) {
     item.designId = chosen;
   }
   if (!item.designId) return;
-  if (item.order.personalized) {
+  if ((item.order.personalized || item.split)) {
     await db.update(orderItems).set({ matchType: "ORDER" }).where(eq(orderItems.id, item.id));
     await matchOrder(item.orderId);
   } else {
@@ -66,7 +66,7 @@ export async function rejectMatch(formData: FormData) {
     })
     .where(eq(orderItems.id, item.id));
   // Đang gắn theo Item ID → gỡ luôn liên kết Item ID → design này, để đơn mới của listing không bị gắn sai lại
-  if (!item.order.personalized)
+  if (!(item.order.personalized || item.split))
     await db.delete(designItems).where(and(eq(designItems.itemId, item.itemId), eq(designItems.designId, item.designId)));
   await matchOrder(item.orderId);
   await logActivity(user.id, "match_reject", item.orderId, { itemId: item.itemId, designId: item.designId });
@@ -81,7 +81,7 @@ export async function linkDesign(_prev: State, formData: FormData): Promise<Stat
   if (!code) return { error: "Nhập mã design, ví dụ 12." };
   const d = await db.query.designs.findFirst({ where: eq(designs.code, code) });
   if (!d || d.status !== "ACTIVE") return { error: `Không có design #${code} đang dùng.` };
-  if (item.order.personalized) {
+  if ((item.order.personalized || item.split)) {
     await db.update(orderItems).set({ designId: d.id, matchType: "ORDER", matchScore: 100 }).where(eq(orderItems.id, item.id));
   } else {
     if (d.forOrderId) return { error: `Design #${code} là design riêng của một đơn khác.` };
@@ -92,7 +92,7 @@ export async function linkDesign(_prev: State, formData: FormData): Promise<Stat
     await db.update(orderItems).set({ designId: d.id, matchType: "CONFIRMED", matchScore: 100 }).where(eq(orderItems.id, item.id));
   }
   await matchOrder(item.orderId);
-  if (!item.order.personalized) await rematchOpenOrders();
+  if (!(item.order.personalized || item.split)) await rematchOpenOrders();
   await logActivity(user.id, "match_link", item.orderId, { itemId: item.itemId, code });
   revalidatePath(`/orders/${item.orderId}`);
   return { ok: `Đã gắn design #${code}.` };
@@ -112,7 +112,7 @@ export async function unlinkDesign(formData: FormData) {
     })
     .where(eq(orderItems.id, item.id));
   // Đang gắn theo Item ID → gỡ luôn liên kết Item ID → design này, để đơn mới của listing không bị gắn sai lại
-  if (!item.order.personalized)
+  if (!(item.order.personalized || item.split))
     await db.delete(designItems).where(and(eq(designItems.itemId, item.itemId), eq(designItems.designId, item.designId)));
   await matchOrder(item.orderId);
   await logActivity(user.id, "match_unlink", item.orderId, { itemId: item.itemId, designId: item.designId });
@@ -141,7 +141,8 @@ export async function saveItemOptions(_prev: State, formData: FormData): Promise
   const color = await canonicalColor(productTypeId, String(formData.get("color") ?? "").trim() || null);
   const size = normalizeSize(String(formData.get("size") ?? "")) || null;
   await db.update(orderItems).set({ productTypeId, color, size }).where(eq(orderItems.id, item.id));
-  if (color || productTypeId) {
+  // Dòng đã tách có màu riêng theo yêu cầu khách: không lưu làm mặc định cho listing
+  if ((color || productTypeId) && !item.split) {
     await db
       .insert(schema.itemPresets)
       .values({ itemId: item.itemId, productTypeId, color })
