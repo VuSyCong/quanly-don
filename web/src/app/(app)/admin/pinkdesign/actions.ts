@@ -33,6 +33,7 @@ export async function savePinkDefaults(formData: FormData) {
     ...(boardId ? { boardId, boardTitle: bt.join("|") } : {}),
     productType: productType || undefined,
     productTypeTitle: productType ? pt.join("|") : undefined,
+    ...sizeFrom(formData),
   });
   revalidatePath("/admin/pinkdesign");
 }
@@ -97,4 +98,12 @@ export async function refreshPinkTask(fd: FormData) {
   }
   await logActivity(user.id, "pink_refresh_task", refId);
   revalidatePath("/admin/pinkdesign");
+}
+
+/** Khổ design (px) từ form: bỏ trống / sai thì dùng mặc định 4200 × 4800. */
+function sizeFrom(fd: FormData) {
+  const w = Math.round(Number(fd.get("designW")));
+  const h = Math.round(Number(fd.get("designH")));
+  const ok = (n: number) => Number.isFinite(n) && n >= 500 && n <= 20000;
+  return { designW: ok(w) ? w : undefined, designH: ok(h) ? h : undefined };
 }

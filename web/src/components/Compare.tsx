@@ -1,5 +1,7 @@
 "use client";
 
+import { ReloadPinkButton } from "./ReloadPinkButton";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -22,6 +24,8 @@ export type CompareEntry = {
   // Đủ các mặt của design (trước, sau, tay áo); không có thì chỉ dùng designFull (mặt trước)
   designFiles?: ViewFile[];
   matchType: string;
+  // Design đến từ PinkDesign: có nút tải lại bản mới từ Pink khi kiểm tra
+  fromPink?: boolean;
   matchScore: number | null;
   matchImageScore?: number | null;
   shirtColor: string | null;
@@ -441,6 +445,7 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
             </span>
           )}
           {mode === "check" && <span className="badge warn">Design chờ kiểm tra</span>}
+          {mode === "check" && e.fromPink && e.designId && !done[e.key] && canAct && <ReloadPinkButton designId={e.designId} />}
           <span className="grow" />
           {done[e.key] ? (
             <span className="badge good">{done[e.key]}</span>

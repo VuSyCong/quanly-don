@@ -168,3 +168,18 @@ export async function changeFilePosition(formData: FormData) {
   await logActivity(user.id, "design_change_position", f.designId, { file: f.fileName, from: f.position, to: position });
   revalidatePath(`/designs/${f.designId}`);
 }
+
+/** Tải lại file design hiện có trong link Pink (thợ thay file sau khi đã nộp). */
+export async function reloadPinkDesign(designId: string): Promise<{ ok: boolean; message: string }> {
+  const user = await requireUser(DESIGN_EDITORS);
+  const { reloadFromPink } = await import("@/lib/designreq");
+  try {
+    const r = await reloadFromPink(designId, user.id);
+    revalidatePath(`/designs/${designId}`);
+    revalidatePath("/designs");
+    revalidatePath("/orders");
+    return r;
+  } catch (e) {
+    return { ok: false, message: `Không tải được từ Pink: ${(e as Error).message}` };
+  }
+}

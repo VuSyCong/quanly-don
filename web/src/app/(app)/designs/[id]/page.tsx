@@ -3,6 +3,7 @@ import { originalUrl } from "@/lib/filecache";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
+import { getPinkSettings, pinkSize } from "@/lib/settings";
 import { requireUser } from "@/lib/auth";
 import { DESIGN_STATUS_LABEL, DESIGN_UPLOADERS, canEditDesigns } from "@/lib/designs";
 import { POSITIONS, fileUrl, type DesignChecks } from "@/lib/storage";
@@ -12,6 +13,7 @@ import { DesignUpload } from "@/components/DesignUpload";
 import { DesignZoom } from "@/components/DesignZoom";
 import { approveDesign, deleteDesign, changeFilePosition, deleteDesignFile, resubmitDesign, setDesignStatus, updateDesign } from "../actions";
 import { PositionSelect } from "@/components/PositionSelect";
+import { ReloadPinkButton } from "@/components/ReloadPinkButton";
 import { RetryPinkButton } from "../../admin/pinkdesign/forms";
 import { RejectForm } from "./ReviewForms";
 
@@ -26,6 +28,9 @@ export default async function DesignDetail({ params }: { params: Promise<{ id: s
   const editor = canEditDesigns(user.role);
   const own = d.createdBy === user.id && (d.status === "CHECKING" || d.status === "REJECTED");
   const canChangeFiles = editor || own;
+  // Design đến từ PinkDesign: kiểm tra đúng khổ đã yêu cầu
+  const fromPink = await db.query.designRequests.findFirst({ where: eq(schema.designRequests.designId, d.id), columns: { id: true, refId: true } });
+  const want = fromPink ? pinkSize(await getPinkSettings()) : null;
 
   // Đơn đang dùng design: lấy màu áo + nội dung cá nhân hoá để kiểm tra
   const used = await db
@@ -65,7 +70,13 @@ export default async function DesignDetail({ params }: { params: Promise<{ id: s
               · Design riêng cho đơn <Link href={`/orders/${d.forOrder.id}`}>{d.forOrder.ebayOrderId}</Link>
             </>
           )}
+          {fromPink?.refId && <> · PinkDesign {fromPink.refId}</>}
         </p>
+        {fromPink?.refId && editor && (
+          <div className="row" style={{ marginTop: 6 }}>
+            <ReloadPinkButton designId={d.id} />
+          </div>
+        )}
       </header>
 
       {d.status === "REJECTED" && d.rejectReason && (
@@ -153,7 +164,7 @@ export default async function DesignDetail({ params }: { params: Promise<{ id: s
               )}
               <div style={{ marginTop: 10 }}>
                 {canChangeFiles ? (
-                  <PositionSelect fileId={f.id} value={f.position} options={Object.entries(POSITIONS)} action={changeFilePosition} />
+                  <PositionSelect key={`${f.id}-${f.position}`} fileId={f.id} value={f.position} options={Object.entries(POSITIONS)} action={changeFilePosition} />
                 ) : (
                   <strong>{POSITIONS[f.position] ?? f.position}</strong>
                 )}
@@ -168,6 +179,13 @@ export default async function DesignDetail({ params }: { params: Promise<{ id: s
                     </a>
                     {f.storagePath ? " · đã có bản trên server" : " · file gốc tải từ link khi cần"}
                   </div>
+                )}
+                {want && f.width && f.height && (f.width !== want.w || f.height !== want.h) && (
+                  <ul className="checks">
+                    <li>
+                      Sai khổ: {f.width}×{f.height} (yêu cầu PinkDesign {want.w}×{want.h}). Web vẫn tự co vào khổ in của từng nhà in.
+                    </li>
+                  </ul>
                 )}
                 {c &&
                   (c.warnings.length ? (

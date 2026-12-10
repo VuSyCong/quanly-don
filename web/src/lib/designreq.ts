@@ -4,7 +4,8 @@ import { db, schema } from "./db";
 import { logActivity } from "./auth";
 import { publicFileUrl } from "./pubfile";
 import { commentTask, createTask, getTask, PinkError, setTaskStatus, type PinkTask } from "./pink";
-import { getPinkSettings, getSetting, savePinkSettings, setSetting } from "./settings";
+import { driveFingerprint } from "./drivefolder";
+import { getPinkSettings, getSetting, pinkSize, savePinkSettings, setSetting } from "./settings";
 import { fetchDesignFromLink } from "./remote";
 import { driveFolderId, listDesignFiles, positionFromName } from "./drivefolder";
 import sharp from "sharp";
@@ -81,6 +82,7 @@ export async function sendToPink(orderIds: string[], userId: string, opts?: { sk
           `Item ID: ${it.itemId}`,
           it.color ? `Màu áo: ${it.color}` : "",
           !per && o.buyerNote ? `Ghi chú của khách: ${o.buyerNote}` : "",
+          `Khổ design: ${pinkSize(s).w} x ${pinkSize(s).h} px`,
         ].filter(Boolean);
         const img = bigImage(it.imageUrl);
         const body = {
@@ -226,7 +228,7 @@ export async function applyPinkTask(t: PinkTask) {
       if (!req.personalized && req.itemId) await setDesignItemIds(d.id, [req.itemId]);
       await db
         .update(designRequests)
-        .set({ designId: d.id, error: null, raw: { ...((req.raw as object) ?? {}), last: t, files: links } })
+        .set({ designId: d.id, error: null, raw: { ...((req.raw as object) ?? {}), last: t, files: links, fp: await driveFingerprint(links) } })
         .where(eq(designRequests.id, req.id));
       // Gắn design vào mọi sản phẩm đang chờ yêu cầu này
       const items = await db.select().from(orderItems).where(eq(orderItems.designRequestId, req.id));
@@ -264,7 +266,7 @@ export async function applyPinkTask(t: PinkTask) {
       await db.update(designs).set({ status: "CHECKING", rejectReason: null }).where(eq(designs.id, d.id));
       await db
         .update(designRequests)
-        .set({ error: null, raw: { ...((req.raw as object) ?? {}), last: t, files: links } })
+        .set({ error: null, raw: { ...((req.raw as object) ?? {}), last: t, files: links, fp: await driveFingerprint(links) } })
         .where(eq(designRequests.id, req.id));
       const items = await db.select({ orderId: orderItems.orderId }).from(orderItems).where(eq(orderItems.designId, d.id));
       for (const it of items) await matchOrder(it.orderId);
@@ -344,7 +346,9 @@ export async function syncPink(source: string, opts?: { skipRecentMin?: number }
       await db.update(designRequests).set({ error: (e as Error).message, lastSyncAt: new Date() }).where(eq(designRequests.refId, r.refId!));
     }
   }
-  const result = `${source}: cập nhật ${ok} task${fail ? `, lỗi ${fail}` : ""}`;
+  // Thợ thay file sau khi đã nộp (cùng link): tải bản mới cho design đang Chờ kiểm tra
+  const re = await recheckPinkFiles().catch((e) => (console.error("recheckPinkFiles", e), 0));
+  const result = `${source}: cập nhật ${ok} task${fail ? `, lỗi ${fail}` : ""}${re ? `, tải bản mới ${re} design` : ""}`;
   await savePinkSettings({ lastSyncAt: new Date().toISOString(), lastSyncResult: result });
   return { ok, fail, result };
 }
@@ -504,4 +508,100 @@ export async function clearStalePinkErrors(): Promise<number> {
   if (!rows.length) return 0;
   await db.update(designRequests).set({ error: null }).where(inArray(designRequests.id, rows.map((r) => r.id)));
   return rows.length;
+}
+
+
+/**
+ * Sửa 1 lần: design Pink chỉ có 1 file bị gán "Tay trái" vì tên file có chữ "Sleeve" (vd "Short Sleeve T-Shirt.png")
+ * → chuyển về Mặt trước.
+ */
+export async function repairSleevePositions(): Promise<number> {
+  const FLAG = "repair_sleeve_position_v1";
+  if (await getSetting(FLAG)) return 0;
+  const rows = await db.execute<{ id: string }>(sql`
+    select f.id from design_files f
+    join design_requests r on r.design_id = f.design_id
+    where f.position = 'SLEEVE_L'
+      and f.file_name ~* '(short|long|half|cap|raglan)[ _-]?sleeve|sleeveless'
+      and (select count(*) from design_files x where x.design_id = f.design_id) = 1`);
+  for (const r of rows) await db.update(designFiles).set({ position: "FRONT" }).where(eq(designFiles.id, r.id));
+  await setSetting(FLAG, { at: new Date().toISOString(), n: rows.length });
+  return rows.length;
+}
+
+
+/**
+ * Tải lại file design hiện có trong link Pink (thợ thay file sau khi đã chuyển In review).
+ * File giống hệt bản đang có thì không đổi gì. Trả về câu báo cho người bấm.
+ */
+export async function reloadFromPink(designId: string, by: string | null): Promise<{ ok: boolean; message: string }> {
+  const req = await db.query.designRequests.findFirst({ where: and(eq(designRequests.designId, designId), isNotNull(designRequests.refId)) });
+  if (!req?.refId) return { ok: false, message: "Design này không đến từ PinkDesign." };
+  const t = await getTask(req.refId);
+  const links = fileLinks(t);
+  await db
+    .update(designRequests)
+    .set({ status: t.task_status ?? req.status, lastSyncAt: new Date(), raw: { ...((req.raw as object) ?? {}), last: t } })
+    .where(eq(designRequests.id, req.id));
+  if (!links.length) return { ok: false, message: "Task Pink chưa đính kèm file design nào." };
+  const d = await db.query.designs.findFirst({ where: eq(designs.id, designId), with: { files: true } });
+  if (!d) return { ok: false, message: "Không tìm thấy design." };
+  const oldHash = await filesHash(d.files.map((f) => f.storagePath));
+  const fresh = await downloadAll(d.id, links);
+  const same = oldHash !== null && oldHash === (await filesHash(fresh.map((f) => f.storagePath)));
+  const fp = await driveFingerprint(links);
+  if (same) {
+    for (const f of fresh) {
+      await removeUpload(f.storagePath);
+      await removeUpload(f.previewPath);
+    }
+    await db.update(designRequests).set({ raw: { ...((req.raw as object) ?? {}), last: t, files: links, fp } }).where(eq(designRequests.id, req.id));
+    return { ok: true, message: "File trên Pink giống hệt bản đang có — thợ chưa thay file." };
+  }
+  for (const f of d.files) {
+    await removeUpload(f.storagePath);
+    await removeUpload(f.previewPath);
+  }
+  await db.delete(designFiles).where(eq(designFiles.designId, d.id));
+  for (const row of fresh) await db.insert(designFiles).values(row);
+  // Design đã duyệt rồi mà file đổi: cần kiểm tra lại
+  await db.update(designs).set({ status: "CHECKING", rejectReason: null }).where(eq(designs.id, d.id));
+  await db.update(designRequests).set({ error: null, raw: { ...((req.raw as object) ?? {}), last: t, files: links, fp } }).where(eq(designRequests.id, req.id));
+  const items = await db.select({ orderId: orderItems.orderId }).from(orderItems).where(eq(orderItems.designId, d.id));
+  for (const it of items) await matchOrder(it.orderId);
+  await logActivity(by, "pink_design_reloaded", d.id, { refId: req.refId, auto: !by });
+  return { ok: true, message: `Đã tải bản mới từ Pink (${fresh.length} file), design về Chờ kiểm tra.` };
+}
+
+/**
+ * Tự kiểm tra: design Pink đang Chờ kiểm tra mà file trong link Drive đã đổi (thợ thay file sau khi nộp) → tải bản mới.
+ * Chỉ hỏi Google thông tin file, không tải nếu không đổi. Cần Google Drive API key.
+ */
+export async function recheckPinkFiles(limit = 40) {
+  const rows = await db
+    .select({ designId: designRequests.designId, raw: designRequests.raw, id: designRequests.id })
+    .from(designRequests)
+    .innerJoin(designs, eq(designs.id, designRequests.designId))
+    .where(and(isNotNull(designRequests.refId), eq(designs.status, "CHECKING"), inArray(designRequests.status, ["inreview", "done"])))
+    .limit(limit);
+  let changed = 0;
+  for (const r of rows) {
+    const raw = (r.raw ?? {}) as { files?: string[]; fp?: string | null };
+    if (!raw.files?.length) continue;
+    const fp = await driveFingerprint(raw.files);
+    if (!fp) continue;
+    if (!raw.fp) {
+      // Design tải từ trước khi có kiểm tra này: lưu mốc để lần sau so
+      await db.update(designRequests).set({ raw: { ...raw, fp } }).where(eq(designRequests.id, r.id));
+      continue;
+    }
+    if (fp === raw.fp) continue;
+    try {
+      const res = await reloadFromPink(r.designId!, null);
+      if (res.ok && !res.message.startsWith("File trên Pink giống")) changed++;
+    } catch (e) {
+      console.error("recheckPinkFiles", (e as Error).message);
+    }
+  }
+  return changed;
 }

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { desc, ilike, or } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { getPinkSettings, getSetting } from "@/lib/settings";
+import { getPinkSettings, getSetting, pinkSize } from "@/lib/settings";
 import type { DriveSettings } from "@/lib/drivefolder";
 import { PINK_STATUS_LABEL, boardList, productTypeList, type PinkBoard, type PinkProductType } from "@/lib/pink";
 import { timeAgo } from "@/lib/format";
@@ -109,8 +109,16 @@ export default async function PinkPage({ searchParams }: { searchParams: Promise
                   ))}
                 </select>
               </label>
+              <label>
+                Khổ design yêu cầu (px)
+                <span className="row" style={{ gap: 6 }}>
+                  <input name="designW" type="number" min={500} max={20000} defaultValue={pinkSize(s).w} style={{ width: 100 }} />×
+                  <input name="designH" type="number" min={500} max={20000} defaultValue={pinkSize(s).h} style={{ width: 100 }} />
+                </span>
+              </label>
               <p className="muted" style={{ margin: 0 }}>
-                Kiểu design: đơn thường gửi <strong>CLONE</strong> (làm giống ảnh mẫu eBay), đơn cá nhân hoá gửi <strong>RE_DESIGN</strong>.
+                Mọi task gửi kiểu <strong>CLONE</strong> (làm theo ảnh mẫu eBay), mô tả ghi kèm khổ design này. Design Pink trả về sai khổ sẽ có cảnh
+                báo ở phần kiểm tra file.
               </p>
               <button className="btn secondary">Lưu</button>
             </form>

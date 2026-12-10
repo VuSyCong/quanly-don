@@ -5,7 +5,7 @@
 // 3) Còn lại → chưa có design (NONE)
 // Đơn cá nhân hoá luôn cần design riêng cho đơn (ORDER); design trùng Item ID chỉ là mẫu gốc.
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { hashSimilarity } from "./imagehash";
+import { hashSimilarity, printSimilarity } from "./imagehash";
 import { getMatchSettings, type MatchSettings } from "./settings";
 import { db, schema } from "./db";
 import type { MatchType, OrderStatus } from "@/db/schema";
@@ -23,7 +23,9 @@ const STOP = new Set(
     "unisex men mens women womens woman man kid kids youth adult adults ladies boys girls " +
     "size sizes all s m l xl xxl xxxl 2xl 3xl 4xl 5xl s5xl s3xl to sm " +
     "heavy blend cotton soft short long sleeve classic vintage retro graphic printed print usa made " +
-    "black white sand navy grey gray red blue green pink color colors"
+    "black white sand navy grey gray red blue green pink color colors charcoal maroon " +
+    "rare fan fans lover lovers funny cute awesome cool apparel merch band album tour concert " +
+    "edition limited official style premium quality perfect present design designs"
   ).split(/\s+/),
 );
 
@@ -64,7 +66,7 @@ export function similarity(a: string[], b: string[]) {
 }
 
 type LibEntry = { designId: string; tokens: string[]; words: string[] };
-type ImgEntry = { designId: string; hash: string };
+type ImgEntry = { designId: string; hash: string; print: string | null };
 type TitleIndex = { entries: LibEntry[]; byToken: Map<string, number[]> };
 type Library = { titles: TitleIndex; images: ImgEntry[]; cfg: MatchSettings };
 
@@ -107,7 +109,7 @@ async function loadLibrary(): Promise<Library> {
 
 async function loadImages(): Promise<ImgEntry[]> {
   const rows = await db
-    .selectDistinct({ designId: orderItems.designId, hash: orderItems.imageHash })
+    .selectDistinct({ designId: orderItems.designId, hash: orderItems.imageHash, print: orderItems.printHash })
     .from(orderItems)
     .innerJoin(designs, eq(designs.id, orderItems.designId))
     .where(
@@ -118,7 +120,7 @@ async function loadImages(): Promise<ImgEntry[]> {
         isNull(designs.forOrderId),
       ),
     );
-  return rows.filter((r) => r.designId && r.hash).map((r) => ({ designId: r.designId!, hash: r.hash! }));
+  return rows.filter((r) => r.designId && r.hash).map((r) => ({ designId: r.designId!, hash: r.hash!, print: r.print ?? null }));
 }
 
 async function loadTitles(): Promise<LibEntry[]> {
@@ -159,16 +161,25 @@ function titleScores(title: string, lib: TitleIndex, rejected: string[], wordSco
   return m;
 }
 
-/** Điểm giống ảnh eBay cao nhất của từng design. */
-function imageScores(hash: string | null, lib: ImgEntry[], rejected: string[]) {
+/**
+ * Điểm giống ảnh eBay cao nhất của từng design.
+ * Có dấu vùng hình in (v2) ở cả 2 bên thì dùng nó (chính xác); thiếu thì dùng dấu cả ảnh cũ nhưng đánh dấu "yếu".
+ */
+function imageScores(hash: string | null, print: string | null, lib: ImgEntry[], rejected: string[]) {
   const m = new Map<string, number>();
-  if (!hash) return m;
+  const strong = new Set<string>();
+  if (!hash && !print) return { m, strong };
   for (const e of lib) {
     if (rejected.includes(e.designId)) continue;
-    const score = hashSimilarity(hash, e.hash);
-    if (score > (m.get(e.designId) ?? -1)) m.set(e.designId, score);
+    const p = printSimilarity(print, e.print);
+    const score = p ?? (hash ? hashSimilarity(hash, e.hash) : 0);
+    if (score > (m.get(e.designId) ?? -1)) {
+      m.set(e.designId, score);
+      if (p !== null) strong.add(e.designId);
+      else strong.delete(e.designId);
+    }
   }
-  return m;
+  return { m, strong };
 }
 
 const best = (m: Map<string, number>) => {
@@ -181,15 +192,17 @@ const best = (m: Map<string, number>) => {
  * Ghép theo tiêu đề + ảnh:
  * tiêu đề ≥ ngưỡng mạnh → gợi ý; tiêu đề ≥ ngưỡng yếu và ảnh cùng design ≥ ngưỡng ảnh → gợi ý; ảnh ≥ ngưỡng ảnh → gợi ý.
  */
-function suggest(item: { title: string; imageHash: string | null; rejectedDesignIds: string[] }, lib: Library) {
+export function suggest(item: { title: string; imageHash: string | null; printHash?: string | null; rejectedDesignIds: string[] }, lib: Library) {
   const ws = new Map<string, number>();
   const ts = titleScores(item.title, lib.titles, item.rejectedDesignIds, ws);
-  const is = imageScores(item.imageHash, lib.images, item.rejectedDesignIds);
+  const { m: is, strong } = imageScores(item.imageHash, item.printHash ?? null, lib.images, item.rejectedDesignIds);
   const { titleStrong, titleWeak, image } = lib.cfg;
-  const bt = best(ts);
+  // Ảnh vùng hình in khác hẳn (có dấu v2 cả 2 bên, < 70%) = mâu thuẫn với tiêu đề → không gợi ý design đó
+  const contradicts = (id: string) => strong.has(id) && (is.get(id) ?? 100) < 70;
+  const bt = best(new Map([...ts].filter(([id, v]) => !(contradicts(id) && v < 90))));
   if (bt && bt.score >= titleStrong) {
     // Nhiều design điểm ngang nhau (thư viện có nhiều mẫu cùng tên): xếp theo ảnh giống, rồi độ giống cả câu (kể cả từ chung)
-    const near = [...ts].filter(([, v]) => v >= bt.score - 3).map(([id]) => id);
+    const near = [...ts].filter(([id, v]) => v >= bt.score - 3 && !(contradicts(id) && v < 90)).map(([id]) => id);
     near.sort((a, b) => (is.get(b) ?? 0) - (is.get(a) ?? 0) || (ws.get(b) ?? 0) - (ws.get(a) ?? 0) || (ts.get(b) ?? 0) - (ts.get(a) ?? 0));
     const top = near[0];
     const sure = (is.get(top) ?? 0) >= image || (ws.get(top) ?? 0) === 100;
@@ -200,12 +213,21 @@ function suggest(item: { title: string; imageHash: string | null; rejectedDesign
   let combo: { designId: string; title: number; image: number } | null = null;
   for (const [designId, t] of ts) {
     const im = is.get(designId);
-    if (t >= titleWeak && im !== undefined && im >= image && (!combo || t + im > combo.title + combo.image))
+    // Dấu cả ảnh cũ (chưa có dấu vùng hình in) dễ nhầm giữa các áo cùng kiểu → đòi cao hơn
+    const need = strong.has(designId) ? image : Math.max(image, 95);
+    if (t >= titleWeak && im !== undefined && im >= need && (!combo || t + im > combo.title + combo.image))
       combo = { designId, title: t, image: im };
   }
   if (combo) return combo;
-  const bi = best(is);
-  if (bi && bi.score >= image) return { designId: bi.designId, title: ts.get(bi.designId) ?? 0, image: bi.score };
+  // Chỉ dựa vào ảnh: phải là dấu vùng hình in (v2) và tiêu đề có chung ít nhất 1 từ có nghĩa,
+  // hoặc ảnh gần như y hệt (≥ 97%). Tránh kiểu "áo đen có logo tròn" giống nhau nhưng hình in khác.
+  let bi: { designId: string; score: number } | null = null;
+  for (const [designId, score] of is) {
+    if (!strong.has(designId) || score < image) continue;
+    if ((ts.get(designId) ?? 0) < 15 && score < 97) continue;
+    if (!bi || score > bi.score) bi = { designId, score };
+  }
+  if (bi) return { designId: bi.designId, title: ts.get(bi.designId) ?? 0, image: bi.score };
   return null;
 }
 

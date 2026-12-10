@@ -251,6 +251,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         designFiles: designSides(it.design?.files),
         designStatus: it.design?.status ?? null,
         matchType: it.matchType,
+        fromPink: !!it.designRequestId,
         matchScore: it.matchScore,
         matchImageScore: it.matchImageScore,
         shirtColor: it.color,

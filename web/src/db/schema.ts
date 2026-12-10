@@ -183,6 +183,8 @@ export const orderItems = pgTable(
     matchImageScore: integer("match_image_score"),
     // "Dấu vân tay" ảnh mẫu eBay (dHash 64 bit, dạng hex) để so ảnh giữa các đơn
     imageHash: text("image_hash"),
+    // Dấu vùng hình in (v2, chỉ phần ngực áo + màu) — so ảnh chính xác hơn dấu cả ảnh
+    printHash: text("print_hash"),
     // Các design fulfill đã bấm "Không phải" để không gợi ý lại
     rejectedDesignIds: text("rejected_design_ids").array().notNull().default([]),
     // Nhiều design giống nhau ngang ngửa: danh sách để người xác nhận chọn (designId)

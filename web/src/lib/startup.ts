@@ -22,6 +22,37 @@ async function backfillImageHashes() {
   if (rows.length) console.log(`Đã tính dấu ảnh cho ${n}/${rows.length} sản phẩm`);
 }
 
+/**
+ * Tính dấu vùng hình in (v2) cho sản phẩm đã get trước khi có so ảnh mới.
+ * Ưu tiên sản phẩm đã xác nhận design (thư viện ảnh) và đơn đang chờ design; xong thì ghép lại đơn đang mở.
+ */
+async function backfillPrintHashes() {
+  const { orderItems, orders } = schema;
+  const { hashImageBoth } = await import("./imagehash");
+  const rows = await db
+    .select({ id: orderItems.id, url: orderItems.imageUrl })
+    .from(orderItems)
+    .innerJoin(orders, eq(orders.id, orderItems.orderId))
+    .where(and(isNull(orderItems.printHash), isNotNull(orderItems.imageUrl)))
+    .orderBy(
+      sql`case when ${orderItems.matchType} in ('EXACT','CONFIRMED') then 0
+               when ${orders.status} in ('NEW','NO_DESIGN','DESIGNING','CHECKING','READY') then 1 else 2 end`,
+    )
+    .limit(20000);
+  if (!rows.length) return;
+  let n = 0;
+  for (const r of rows) {
+    const h = await hashImageBoth(r.url!);
+    if (h?.p) {
+      await db.update(orderItems).set({ printHash: h.p, imageHash: h.d }).where(eq(orderItems.id, r.id));
+      n++;
+    }
+  }
+  console.log(`Đã tính dấu vùng hình in cho ${n}/${rows.length} sản phẩm`);
+  const m = await rematchOpenOrders();
+  console.log(`Ghép lại design (so ảnh vùng hình in) cho ${m} đơn`);
+}
+
 /** Tính hạn ship dạng thời điểm cho các đơn get trước khi có tính năng này. */
 async function backfillShipBy() {
   const { orders } = schema;
@@ -72,10 +103,12 @@ export function startupRematch() {
       // Lần sao lưu dở dang trước khi khởi động lại: xoá cờ "đang chạy"
       const bk = await import("./backup");
       if ((await bk.getBackupSettings()).running) await bk.saveBackupSettings({ running: null });
-      const { retryEmptyPink, fixStuckPinkRevisions, repairPinkUnlinks, clearStalePinkErrors } = await import("./designreq");
+      const { retryEmptyPink, fixStuckPinkRevisions, repairPinkUnlinks, repairSleevePositions, clearStalePinkErrors } = await import("./designreq");
       const ce = await clearStalePinkErrors().catch((e) => (console.error("clearStalePinkErrors", e), 0));
       if (ce) console.log(`Đã xoá lỗi cũ của ${ce} task Pink đã giao xong`);
       const ru = await repairPinkUnlinks().catch((e) => (console.error("repairPinkUnlinks", e), 0));
+      const rsl = await repairSleevePositions().catch((e) => (console.error("repairSleevePositions", e), 0));
+      if (rsl) console.log(`Sửa ${rsl} design Pink bị gán nhầm Tay trái (tên file có "Sleeve") → Mặt trước`);
       if (ru) console.log(`Đã gắn lại design Pink cho ${ru} sản phẩm bị gỡ nhầm`);
       const sp = await fixStuckPinkRevisions().catch((e) => (console.error("fixStuckPinkRevisions", e), 0));
       if (sp) console.log(`Đã tải bản sửa cho ${sp} design Pink đang kẹt ở Không đạt`);
@@ -86,6 +119,8 @@ export function startupRematch() {
       if (ps) console.log(`Đã lấy lần đi lại làm lần đi chính cho ${ps} đơn đang kẹt ở Lỗi`);
       const n = await rematchOpenOrders();
       console.log(`Đã ghép lại design cho ${n} đơn`);
+      // Chạy nền (có thể mất vài phút với nhiều sản phẩm): dấu vùng hình in rồi ghép lại
+      void backfillPrintHashes().catch((e) => console.error("backfillPrintHashes", e));
     } catch (e) {
       console.error("Ghép design lúc khởi động lỗi:", e);
     }

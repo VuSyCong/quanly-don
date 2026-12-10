@@ -70,10 +70,19 @@ export type PinkSettings = {
   boardTitle?: string;
   productType?: string;
   productTypeTitle?: string;
+  // Khổ design yêu cầu Pink trả về (px), mặc định 4200 × 4800
+  designW?: number;
+  designH?: number;
   webhookKey?: string;
   lastSyncAt?: string;
   lastSyncResult?: string;
 };
+
+export const PINK_SIZE_DEFAULT = { w: 4200, h: 4800 };
+/** Khổ design yêu cầu Pink (px). */
+export function pinkSize(s: PinkSettings) {
+  return { w: s.designW || PINK_SIZE_DEFAULT.w, h: s.designH || PINK_SIZE_DEFAULT.h };
+}
 
 export async function getPinkSettings() {
   return (await getSetting<PinkSettings>("pinkdesign")) ?? {};
