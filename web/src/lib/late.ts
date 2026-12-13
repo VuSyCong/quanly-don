@@ -1,5 +1,6 @@
 // Đơn quá 4 ngày (tính từ ngày khách đặt trên eBay) mà eBay chưa có tracking.
 // Chia 3 loại: web đã có tracking (cần add ngay) · đã gửi nhà in, chờ tracking · chưa gửi nhà in.
+import { COUNT_TTL, memo } from "./memo";
 import { and, desc, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "./db";
 
@@ -27,9 +28,14 @@ export const kindOf = (status: string): LateKind => (status === "TRACKED" ? "ADD
 const accCond = (accountIds: string[] | null): SQL =>
   accountIds ? (accountIds.length ? inArray(orders.accountId, accountIds) : sql`false`) : sql`true`;
 
-export async function lateCount(accountIds: string[] | null) {
+export async function lateCountRaw(accountIds: string[] | null) {
   const [r] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(orders).where(and(accCond(accountIds), lateCond()));
   return r?.n ?? 0;
+}
+
+/** (nhớ tạm COUNT_TTL) */
+export async function lateCount(accountIds: string[] | null) {
+  return memo(`lateCount:${JSON.stringify(accountIds)}`, COUNT_TTL, () => lateCountRaw(accountIds));
 }
 
 export type LatePing = { id: string; note: string; createdAt: Date; by: string | null; reply: string | null; repliedAt: Date | null; replyBy: string | null };
@@ -103,10 +109,15 @@ export async function lateOrders(accountIds: string[] | null, opts: { orderIds?:
 }
 
 /** Số lần seller báo Fulfill chưa được trả lời. */
-export async function openPingCount(accountIds: string[] | null) {
+export async function openPingCountRaw(accountIds: string[] | null) {
   const [r] = await db
     .select({ n: sql<number>`count(*)`.mapWith(Number) })
     .from(orderPings)
     .where(and(isNull(orderPings.repliedAt), accountIds ? (accountIds.length ? inArray(orderPings.accountId, accountIds) : sql`false`) : undefined));
   return r?.n ?? 0;
+}
+
+/** (nhớ tạm COUNT_TTL) */
+export async function openPingCount(accountIds: string[] | null) {
+  return memo(`openPingCount:${JSON.stringify(accountIds)}`, COUNT_TTL, () => openPingCountRaw(accountIds));
 }

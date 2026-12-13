@@ -1,4 +1,5 @@
 // Thông báo cho chuông trên thanh trên cùng: việc cần chú ý theo vai trò.
+import { COUNT_TTL, memo } from "./memo";
 import { and, count, eq, gte, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "./db";
 import { allowedAccountIds } from "./auth";
@@ -9,7 +10,7 @@ export type Alert = { key: string; text: string; n: number; href: string; tone: 
 
 const NOT_SHIPPED = sql`${schema.orders.status} not in ('TRACKED','ADDED','DONE','CANCELLED')`;
 
-export async function loadAlerts(user: { id: string; role: Role }): Promise<Alert[]> {
+export async function loadAlertsRaw(user: { id: string; role: Role }): Promise<Alert[]> {
   const { orders, designs } = schema;
   const allowed = await allowedAccountIds(user);
   const scope: SQL[] = allowed ? [allowed.length ? inArray(orders.accountId, allowed) : sql`false`] : [];
@@ -75,4 +76,9 @@ export async function loadAlerts(user: { id: string; role: Role }): Promise<Aler
     if (c) out.push({ key: "checking", text: "design chờ kiểm tra", n: c, href: "/designs?tab=CHECKING", tone: "warn" });
   }
   return out;
+}
+
+/** Thông báo của người dùng (nhớ tạm 20 giây, dùng chung cho menu, chuông, trang Báo). */
+export async function loadAlerts(user: { id: string; role: Role }): Promise<Alert[]> {
+  return memo(`loadAlerts:${user.id}`, COUNT_TTL, () => loadAlertsRaw(user));
 }

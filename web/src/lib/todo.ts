@@ -1,6 +1,7 @@
 // "Việc cần làm" của seller: việc hằng ngày (lấy đơn, gửi ads, add tracking), việc gấp, việc nên xem.
 import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "./db";
+import { memo } from "./memo";
 import { todayVN } from "./revenue";
 import { issues } from "@/db/schema";
 import { waitingCond } from "./issues";
@@ -102,19 +103,24 @@ export async function loadTodo(accountIds: string[] | null) {
   return { daily, urgent, watch, doneN: daily.filter((d) => d.done).length };
 }
 
-/** Admin: việc còn tồn của từng seller (hộp "Việc của seller" trên Tổng quan). */
+/** Admin: việc còn tồn của từng seller (hộp "Việc của seller" trên Tổng quan). Nhớ tạm 1 phút, các seller tính song song. */
 export async function sellerTodos(sellerId?: string) {
+  return memo(`sellerTodos:${sellerId ?? "all"}`, 60_000, () => sellerTodosRaw(sellerId));
+}
+
+async function sellerTodosRaw(sellerId?: string) {
   const sellers = await db.query.users.findMany({
     where: and(eq(schema.users.role, "SELLER"), eq(schema.users.active, true), sellerId ? eq(schema.users.id, sellerId) : undefined),
     columns: { id: true, name: true },
     orderBy: asc(schema.users.name),
   });
-  const out = [];
-  for (const s of sellers) {
-    const accIds = (await db.select({ id: ebayAccounts.id }).from(ebayAccounts).where(eq(ebayAccounts.sellerId, s.id))).map((a) => a.id);
-    if (!accIds.length) continue;
-    const t = await loadTodo(accIds);
-    out.push({ id: s.id, name: s.name, ...t });
-  }
-  return out;
+  const accs = await db.select({ id: ebayAccounts.id, sellerId: ebayAccounts.sellerId }).from(ebayAccounts);
+  const res = await Promise.all(
+    sellers.map(async (s) => {
+      const accIds = accs.filter((a) => a.sellerId === s.id).map((a) => a.id);
+      if (!accIds.length) return null;
+      return { id: s.id, name: s.name, ...(await loadTodo(accIds)) };
+    }),
+  );
+  return res.filter((x): x is NonNullable<typeof x> => !!x);
 }

@@ -1,5 +1,6 @@
 // Hỗ trợ khách: phiếu vấn đề của người mua gắn với đơn.
 // Quy trình: Seller báo → Fulfill kiểm tra / khiếu nại supplier → Seller hỏi khách → gửi lại hoặc hoàn tiền → Xong.
+import { COUNT_TTL, memo } from "./memo";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
@@ -71,7 +72,7 @@ export async function issueScope(user: { id: string; role: Role }): Promise<SQL[
 }
 
 /** Số phiếu đang chờ người dùng này xử lý (cho chuông, menu, Việc cần làm). */
-export async function issueCounts(user: { id: string; role: Role }) {
+export async function issueCountsRaw(user: { id: string; role: Role }) {
   if (!ISSUE_ROLES.includes(user.role)) return { mine: 0, overdue: 0, open: 0 };
   const scope = await issueScope(user);
   const side = isFulfillSide(user.role) ? "FULFILL" : "SELLER";
@@ -84,6 +85,11 @@ export async function issueCounts(user: { id: string; role: Role }) {
     .from(issues)
     .where(and(...scope));
   return r ?? { mine: 0, overdue: 0, open: 0 };
+}
+
+/** (nhớ tạm COUNT_TTL) */
+export async function issueCounts(user: { id: string; role: Role }) {
+  return memo(`issueCounts:${user.id}`, COUNT_TTL, () => issueCountsRaw(user));
 }
 
 export async function addEvent(issueId: string, userId: string | null, kind: string, text: string, images: string[] = []) {

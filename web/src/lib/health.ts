@@ -1,4 +1,5 @@
 // Sức khoẻ acc eBay (trang CBT Performance Dashboard): đánh giá mức rủi ro và đọc bản mới nhất của từng acc.
+import { COUNT_TTL, memo } from "./memo";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 import type { HealthData } from "@/db/schema";
@@ -80,7 +81,7 @@ export async function latestHealth(accountIds: string[] | null) {
 export const isStale = (d: Date) => Date.now() - d.getTime() > HEALTH_STALE_DAYS * 86400_000;
 
 /** Đếm cho chuông / Việc cần làm: acc đỏ, acc vàng, acc lâu chưa cập nhật (chỉ acc đang hoạt động). */
-export async function healthCounts(accountIds: string[] | null) {
+export async function healthCountsRaw(accountIds: string[] | null) {
   const accs = await db
     .select({ id: schema.ebayAccounts.id })
     .from(schema.ebayAccounts)
@@ -96,4 +97,9 @@ export async function healthCounts(accountIds: string[] | null) {
     else if (h.risk === "WARN") warn++;
   }
   return { bad, warn, stale, total: accs.length };
+}
+
+/** (nhớ tạm COUNT_TTL) */
+export async function healthCounts(accountIds: string[] | null) {
+  return memo(`healthCounts:${JSON.stringify(accountIds)}`, COUNT_TTL, () => healthCountsRaw(accountIds));
 }

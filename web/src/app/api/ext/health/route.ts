@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bustMemo } from "@/lib/memo";
 import { db, schema } from "@/lib/db";
 import { accountFromRequest, checkPageAccount, corsHeaders, json } from "@/lib/extkey";
 import { assess, saveHealth } from "@/lib/health";
@@ -52,6 +53,7 @@ export async function POST(req: Request) {
   if (wrongAcc) return json({ error: wrongAcc, mismatch: true }, 409);
   // Không cập nhật lastSeenAt: mở trang sức khoẻ không phải là lấy đơn
   const risk = await saveHealth(account.id, b.data);
+  bustMemo();
   await db.insert(schema.activityLogs).values({ action: "ext_health_sent", target: account.id, detail: { account: account.name, risk } });
   const { reasons } = assess(b.data);
   return json({ ok: true, risk, reasons: reasons.slice(0, 3).map((r) => r.text) });

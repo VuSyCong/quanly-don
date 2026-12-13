@@ -6,6 +6,21 @@ services:
       POSTGRES_USER: qld
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: qld
+    # Cấu hình cho máy 2 GB RAM (ổ SSD). Nâng máy lên 4 GB: đặt trong .env PG_SHARED_BUFFERS=512MB, PG_CACHE=2GB
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-192MB}
+      - -c
+      - effective_cache_size=${PG_CACHE:-640MB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-8MB}
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=100
     volumes:
       - dbdata:/var/lib/postgresql/data
     healthcheck:

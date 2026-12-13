@@ -100,7 +100,8 @@ export const ebayAccounts = pgTable("ebay_accounts", {
   adsFrom: text("ads_from"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+},
+(t) => [index("ebay_accounts_seller_idx").on(t.sellerId)]);
 
 export const orders = pgTable(
   "orders",
@@ -158,6 +159,8 @@ export const orders = pgTable(
     index("orders_account_created_idx").on(t.accountId, t.createdAt),
     index("orders_status_idx").on(t.status),
     index("orders_sold_at_idx").on(t.soldAt),
+    index("orders_acc_status_idx").on(t.accountId, t.status),
+    index("orders_ship_by_idx").on(t.shipByAt),
   ],
 );
 
@@ -205,6 +208,7 @@ export const orderItems = pgTable(
     index("order_items_order_idx").on(t.orderId),
     index("order_items_item_idx").on(t.itemId),
     index("order_items_match_idx").on(t.matchType),
+    index("order_items_design_idx").on(t.designId),
   ],
 );
 
@@ -262,7 +266,7 @@ export const adSpend = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("ad_spend_acc_day").on(t.accountId, t.day)],
+  (t) => [uniqueIndex("ad_spend_acc_day").on(t.accountId, t.day), index("ad_spend_day_idx").on(t.day)],
 );
 
 // Bảng Campaign overview của eBay theo ngày: mỗi chiến dịch một dòng (Active, hoặc đã dừng nhưng ngày đó có phí).
@@ -376,7 +380,13 @@ export const designRequests = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("design_requests_status_idx").on(t.status), index("design_requests_item_idx").on(t.itemId)],
+  (t) => [
+    index("design_requests_status_idx").on(t.status),
+    index("design_requests_item_idx").on(t.itemId),
+    // Webhook / đồng bộ Pink tìm theo ref_id; trang design tìm theo design_id
+    index("design_requests_ref_idx").on(t.refId),
+    index("design_requests_design_idx").on(t.designId),
+  ],
 );
 
 // Thư viện design

@@ -1,5 +1,6 @@
 "use server";
 
+import { bustMemo } from "@/lib/memo";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
@@ -19,6 +20,7 @@ async function loadFor(issueId: string) {
   return { user, issue };
 }
 const done = (id: string) => {
+  bustMemo();
   revalidatePath(`/issues/${id}`);
   revalidatePath("/issues");
 };
@@ -53,6 +55,7 @@ export async function createIssue(_p: State, fd: FormData): Promise<State> {
   await addEvent(row.id, user.id, "CREATED", summary, images);
   await logActivity(user.id, "issue_create", row.id, { orderId, type, channel });
   revalidatePath(`/orders/${orderId}`);
+  bustMemo();
   redirect(`/issues/${row.id}`);
 }
 

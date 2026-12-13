@@ -1,5 +1,6 @@
 "use server";
 
+import { bustMemo } from "@/lib/memo";
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -19,6 +20,7 @@ export async function setAdsOff(fd: FormData) {
     .where(eq(schema.ebayAccounts.id, id));
   await logActivity(user.id, off ? "ads_off" : "ads_on", id);
   revalidatePath("/ads");
+  bustMemo();
   revalidatePath("/todo");
   revalidatePath("/dashboard");
 }

@@ -1,5 +1,6 @@
 "use server";
 
+import { bustMemo } from "@/lib/memo";
 import { revalidatePath } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -7,6 +8,7 @@ import { allowedAccountIds, logActivity, requireUser } from "@/lib/auth";
 
 type State = { error?: string; ok?: string } | undefined;
 const refresh = () => {
+  bustMemo();
   revalidatePath("/todo");
   revalidatePath("/late");
 };
