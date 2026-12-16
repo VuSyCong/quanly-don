@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { useActionToast } from "@/components/Toast";
-import { changeRole, createUser, deleteUser, resetPassword } from "./actions";
+import { adminDisable2fa, changeRole, createUser, deleteUser, resetPassword } from "./actions";
 
 export function CreateUserForm({ allowAdminRoles }: { allowAdminRoles: boolean }) {
   const [state, action, pending] = useActionState(createUser, undefined);
@@ -111,6 +111,24 @@ export function DeleteUserButton({ id, name }: { id: string; name: string }) {
         {pending ? "Đang xoá…" : "Xoá"}
       </button>
       {state?.error && <div className="badge bad" style={{ whiteSpace: "normal", marginTop: 4 }}>{state.error}</div>}
+    </form>
+  );
+}
+
+export function Disable2faButton({ id, name }: { id: string; name: string }) {
+  const [state, action, pending] = useActionState(adminDisable2fa, undefined);
+  useActionToast(state);
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!confirm(`Tắt xác minh 2 bước của ${name}? Dùng khi họ mất điện thoại. Họ sẽ đăng nhập lại bằng mật khẩu rồi tự bật lại.`)) e.preventDefault();
+      }}
+    >
+      <input type="hidden" name="id" value={id} />
+      <button className="linkbtn" disabled={pending} style={{ fontSize: 12 }}>
+        Tắt 2FA
+      </button>
     </form>
   );
 }

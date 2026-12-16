@@ -15,10 +15,18 @@ import { loadAlerts } from "@/lib/alerts";
 import { ISSUE_ROLES, issueCounts } from "@/lib/issues";
 import { healthCounts } from "@/lib/health";
 import { openPingCount } from "@/lib/late";
+import { twofaRequired } from "@/lib/twofa";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
   const admin = isAdminLike(user.role);
+  // Admin bắt buộc bật xác minh 2 bước nhưng chưa bật → chỉ được vào trang Tài khoản để bật
+  if (admin && !user.totpEnabled && (await twofaRequired(user.role))) {
+    const path = (await headers()).get("x-pathname") ?? "";
+    if (!path.startsWith("/account")) redirect("/account?bat2fa=1");
+  }
   // Số design chờ kiểm tra hiện trên menu để fulfill biết có việc
   const [{ n: checking }] = canEditDesigns(user.role)
     ? await db.select({ n: count() }).from(schema.designs).where(eq(schema.designs.status, "CHECKING"))
@@ -87,7 +95,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <Sidebar items={items} who={`${ROLE_LABEL[user.role]} · ${user.name}`} admin={admin} logoutAction={logout} />
       <div className="navscrim" aria-hidden="true" />
       <div className="content">
-      <Topbar name={user.name} role={ROLE_LABEL[user.role]} alerts={alerts} logoutAction={logout} />
+      <Topbar name={user.name} role={ROLE_LABEL[user.role]} alerts={alerts} logoutAction={logout} twofa={user.totpEnabled} />
       <main className="main">
         {disk && disk.pct >= 80 && (
           <div className="notice bad">

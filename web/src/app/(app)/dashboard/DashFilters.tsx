@@ -11,7 +11,6 @@ const TIME_OPTS: [string, string][] = [
   ["today", "Hôm nay"],
   ["yesterday", "Hôm qua"],
   ["7d", "7 ngày"],
-  ["30d", "30 ngày"],
   ["31d", "31 ngày"],
   ["month", "Tháng này"],
   ["lastmonth", "Tháng trước"],

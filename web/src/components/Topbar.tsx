@@ -12,11 +12,13 @@ export function Topbar({
   role,
   alerts,
   logoutAction,
+  twofa,
 }: {
   name: string;
   role: string;
   alerts: Alert[];
   logoutAction: () => Promise<void>;
+  twofa?: boolean;
 }) {
   const [open, setOpen] = useState<"bell" | "user" | null>(null);
   const [dark, setDark] = useState(false);
@@ -107,6 +109,10 @@ export function Topbar({
         </button>
         {open === "user" && (
           <div className="tbpop narrow">
+            <Link href="/account" className="tbitem" onClick={() => setOpen(null)}>
+              Tài khoản của tôi
+              <span className="tbsub">{twofa ? "Xác minh 2 bước: đang bật" : "Đổi mật khẩu · bật xác minh 2 bước"}</span>
+            </Link>
             <form action={logoutAction}>
               <button type="submit" className="tbitem">
                 Đăng xuất

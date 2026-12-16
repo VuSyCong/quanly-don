@@ -61,9 +61,30 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   role: roleEnum("role").notNull(),
   active: boolean("active").notNull().default(true),
+  // Xác minh 2 bước (TOTP): khoá bí mật đã mã hoá, mã dự phòng lưu dạng băm
+  totpSecret: text("totp_secret"),
+  totpEnabled: boolean("totp_enabled").notNull().default(false),
+  totpBackup: jsonb("totp_backup").$type<string[]>(),
+  totpLastStep: integer("totp_last_step"),
+  // Tăng lên khi đổi mật khẩu / tắt 2FA → các phiên & máy đã nhớ cũ hết hiệu lực
+  sessionVer: integer("session_ver").notNull().default(0),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
+
+// Nhật ký đăng nhập: FAIL (sai mật khẩu/mã), OK, UNLOCK (admin mở khoá)
+export const loginAttempts = pgTable(
+  "login_attempts",
+  {
+    id: id(),
+    email: text("email").notNull(),
+    ip: text("ip"),
+    kind: text("kind").notNull(),
+    note: text("note"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("login_attempts_email_at").on(t.email, t.at), index("login_attempts_ip_at").on(t.ip, t.at)],
+);
 
 // Người fulfill được phân công cho những seller nào
 export const fulfillAssignments = pgTable(

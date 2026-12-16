@@ -2,7 +2,9 @@
 
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { recordAttempt } from "@/lib/loginguard";
+import { setTwofaRequiredForAdmins } from "@/lib/twofa";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
 import type { Role } from "@/db/schema";
@@ -63,12 +65,14 @@ export async function resetPassword(_prev: State, formData: FormData): Promise<S
   if (password.length < 10) return { error: "Mật khẩu cần ít nhất 10 ký tự." };
   const target = await findUser(id);
   if (!target || !canManageRole(actor.role, target.role)) return { error: "Không có quyền." };
+  // Đặt lại mật khẩu → đăng xuất người đó ở mọi máy, gỡ khoá đăng nhập sai
   await db
     .update(users)
-    .set({ passwordHash: await bcrypt.hash(password, 12) })
+    .set({ passwordHash: await bcrypt.hash(password, 12), sessionVer: sql`${users.sessionVer} + 1` })
     .where(eq(users.id, id));
+  await recordAttempt(target.email, null, "UNLOCK", `Admin ${actor.name} đặt lại mật khẩu`);
   await logActivity(actor.id, "user_reset_password", id);
-  return { ok: "Đã đặt mật khẩu mới." };
+  return { ok: "Đã đặt mật khẩu mới. Người này bị đăng xuất ở mọi máy." };
 }
 
 /** Lưu danh sách seller mà một người fulfill phụ trách. */
@@ -149,4 +153,41 @@ export async function deleteUser(_prev: State, formData: FormData): Promise<Stat
   await logActivity(actor.id, "user_delete", undefined, { name: target.name, email: target.email, role: target.role });
   revalidatePath("/admin/users");
   return { ok: `Đã xoá ${target.name}.` };
+}
+
+/** Tắt xác minh 2 bước giúp người mất điện thoại (họ đăng nhập lại bằng mật khẩu rồi tự bật lại). */
+export async function adminDisable2fa(_prev: State, formData: FormData): Promise<State> {
+  const actor = await requireUser(["ADMIN", "SUBADMIN"]);
+  const target = await findUser(String(formData.get("id")));
+  if (!target) return { error: "Không tìm thấy người dùng." };
+  if (target.id === actor.id) return { error: "Tự tắt ở trang Tài khoản của tôi." };
+  if (!canManageRole(actor.role, target.role)) return { error: "Bạn không có quyền với người này." };
+  await db
+    .update(users)
+    .set({ totpEnabled: false, totpSecret: null, totpBackup: null, totpLastStep: null, sessionVer: sql`${users.sessionVer} + 1` })
+    .where(eq(users.id, target.id));
+  await logActivity(actor.id, "user_2fa_disable", target.id);
+  revalidatePath("/admin/users");
+  return { ok: `Đã tắt xác minh 2 bước của ${target.name}.` };
+}
+
+/** Mở khoá email bị khoá do đăng nhập sai nhiều lần. */
+export async function unlockLogin(formData: FormData) {
+  const actor = await requireUser(["ADMIN", "SUBADMIN"]);
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  if (!email) return;
+  const target = await db.query.users.findFirst({ where: eq(users.email, email) });
+  if (target && !canManageRole(actor.role, target.role)) return;
+  await recordAttempt(email, null, "UNLOCK", `Admin ${actor.name} mở khoá`);
+  await logActivity(actor.id, "login_unlock", target?.id, { email });
+  revalidatePath("/admin/users");
+}
+
+export async function setRequire2fa(formData: FormData) {
+  const actor = await requireUser(["ADMIN"]);
+  const on = formData.get("on") === "1";
+  if (on && !actor.totpEnabled) return; // phải tự bật trước, kẻo tự khoá mình
+  await setTwofaRequiredForAdmins(on);
+  await logActivity(actor.id, "2fa_require_admin", undefined, { on });
+  revalidatePath("/admin/users");
 }

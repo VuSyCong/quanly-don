@@ -144,6 +144,8 @@ export function startupRematch() {
     if (slot.endsWith(":00") || slot.endsWith(":30")) {
       void import("./connhealth").then((m) => m.refreshConnHealth()).catch((e) => console.error("Kiểm tra kết nối lỗi:", e));
     }
+    // 03:10 hằng ngày: dọn nhật ký đăng nhập cũ hơn 90 ngày
+    if (slot === "03:10") void import("./loginguard").then((m) => m.pruneLoginAttempts()).catch(() => {});
     // Sao lưu tự động mỗi ngày vào giờ đã đặt
     try {
       const { getBackupSettings, backupConfigured, kickBackup, BACKUP_DEFAULT_TIME } = await import("./backup");

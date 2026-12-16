@@ -15,6 +15,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   if (!session) return null;
   const user = await db.query.users.findFirst({ where: eq(users.id, session.uid) });
   if (!user || !user.active) return null;
+  // Đổi mật khẩu / tắt 2FA / admin đặt lại mật khẩu → phiên cũ hết hiệu lực
+  if ((session.sv ?? 0) !== user.sessionVer) return null;
   return user;
 }
 

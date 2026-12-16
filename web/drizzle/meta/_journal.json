@@ -176,6 +176,13 @@
       "when": 1797133228873,
       "tag": "0024_perf_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797397258319,
+      "tag": "0025_login_2fa",
+      "breakpoints": true
     }
   ]
 }

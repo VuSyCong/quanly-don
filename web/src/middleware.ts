@@ -16,7 +16,10 @@ export async function middleware(req: NextRequest) {
     url.search = "";
     return NextResponse.redirect(url);
   }
-  return NextResponse.next();
+  // Cho layout biết đang ở trang nào (bắt buộc bật 2FA thì chỉ cho vào trang Tài khoản)
+  const h = new Headers(req.headers);
+  h.set("x-pathname", pathname);
+  return NextResponse.next({ request: { headers: h } });
 }
 
 export const config = {
