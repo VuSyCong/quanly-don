@@ -2,3 +2,17 @@
 	encode gzip
 	reverse_proxy web:3000
 }
+
+# Địa chỉ cũ trong lúc chuyển sang tên miền mới (đặt OLD_DOMAIN trong .env):
+# - /api/* (tiện ích Chrome, webhook Pink / Mango, link file in cho nhà in) vẫn chạy bình thường
+# - mở trang web bằng địa chỉ cũ thì tự chuyển sang tên miền mới
+{$OLD_DOMAIN:localhost} {
+	encode gzip
+	@api path /api/*
+	handle @api {
+		reverse_proxy web:3000
+	}
+	handle {
+		redir https://{$DOMAIN}{uri} 308
+	}
+}
