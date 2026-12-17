@@ -161,6 +161,8 @@
       orderTotal: total.amount,
       earnings: earn.amount,
       currency: earn.currency || total.currency,
+      // Site AU: khách trả AU $, earnings vẫn US $
+      buyerCurrency: total.currency || earn.currency,
       buyerNote: noteMod ? (text(noteMod.note) || "").trim() || null : null,
       items: parseItems(root),
     };

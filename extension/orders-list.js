@@ -19,7 +19,7 @@
     return [...document.querySelectorAll("tr")].filter((tr) => tr.classList.contains("orderid_" + id));
   }
 
-  function badge(tr, id) {
+  function badge(tr, id, cancel) {
     let b = tr.querySelector(".qld-badge");
     const cell = tr.querySelector(".order-status") || tr.querySelector(".actions-cell") || tr.cells[1] || tr.cells[0];
     if (!cell) return;
@@ -38,6 +38,12 @@
     } else if (k) {
       b.textContent = "Đã get · " + (Q.STATUS[k.status] || k.status);
       b.className = "qld-badge qld-badge-ok";
+    } else if (cancel === "CANCELED") {
+      b.textContent = "Đã huỷ · không cần get";
+      b.className = "qld-badge qld-badge-off";
+    } else if (cancel === "REQUESTED") {
+      b.textContent = "Khách xin huỷ · chưa get";
+      b.className = "qld-badge qld-badge-warn";
     } else {
       b.textContent = "Cần get";
       b.className = "qld-badge qld-badge-need";
@@ -190,7 +196,7 @@
     const track = [];
     for (const tr of orderRows()) {
       const id = idOf(tr);
-      badge(tr, id);
+      badge(tr, id, cancels[id]);
       lateBadge(tr, id);
       trackingButtons(id);
       const k = known[id];

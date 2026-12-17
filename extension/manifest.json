@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Quản lý đơn eBay",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Lấy đơn từ eBay Seller Hub về web quản lý đơn.",
   "permissions": [
     "storage",
@@ -9,6 +9,7 @@
   ],
   "host_permissions": [
     "https://www.ebay.com/*",
+    "https://www.ebay.com.au/*",
     "https://export.dashboard.ebay.com/*"
   ],
   "optional_host_permissions": [
@@ -25,7 +26,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://www.ebay.com/mesh/ord/details*"
+        "https://www.ebay.com/mesh/ord/details*",
+        "https://www.ebay.com.au/mesh/ord/details*"
       ],
       "js": [
         "common.js",
@@ -39,7 +41,8 @@
     },
     {
       "matches": [
-        "https://www.ebay.com/sh/ord*"
+        "https://www.ebay.com/sh/ord*",
+        "https://www.ebay.com.au/sh/ord*"
       ],
       "js": [
         "common.js",
@@ -54,7 +57,9 @@
     {
       "matches": [
         "https://www.ebay.com/sh/ads/*",
-        "https://www.ebay.com/sh/ovw*"
+        "https://www.ebay.com/sh/ovw*",
+        "https://www.ebay.com.au/sh/ads/*",
+        "https://www.ebay.com.au/sh/ovw*"
       ],
       "js": [
         "common.js",

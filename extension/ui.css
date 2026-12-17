@@ -10,6 +10,7 @@
 .qld-badge{display:inline-block;margin-top:6px;padding:2px 8px;border-radius:999px;font:600 12px/1.6 system-ui,sans-serif;white-space:nowrap}
 .qld-badge-need{background:#fee4e2;color:#b42318}
 .qld-badge-ok{background:#dcfae6;color:#067647}
+.qld-badge-off{background:#eaecf0;color:#475467}
 .qld-track{margin-left:8px;padding:2px 8px;border:1px solid #2554d8;border-radius:6px;background:#eef4ff;color:#2554d8;font:600 12px system-ui,sans-serif;cursor:pointer}
 #qld-modal{position:fixed;inset:0;z-index:100001;background:rgba(16,24,40,.45);display:flex;align-items:flex-start;justify-content:center;padding:60px 16px;overflow:auto;font:14px/1.4 system-ui,sans-serif;color:#101828}
 #qld-modal .qld-box{background:#fff;border-radius:12px;padding:20px;width:100%;max-width:520px;box-shadow:0 20px 50px rgba(0,0,0,.3)}

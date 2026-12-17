@@ -1,3 +1,4 @@
+import { applyEbayCancel } from "@/lib/hold";
 import { z } from "zod";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -21,6 +22,7 @@ const itemSchema = z.object({
   variationId: str,
   title: z.string().max(500),
   imageUrl: str,
+  imageNote: str,
   variation: str,
   quantity: z.number().int().min(1).max(999).default(1),
   price: num,
@@ -50,7 +52,11 @@ const orderSchema = z.object({
   orderTotal: num,
   earnings: num,
   currency: z.string().max(10).nullish(),
+  // Tiền khách trả (site AU: AU $) có thể khác tiền nhận về (earnings, US $)
+  buyerCurrency: z.string().max(10).nullish(),
   buyerNote: str,
+  // Trạng thái huỷ đọc trên trang chi tiết eBay
+  ebayCancel: z.enum(["REQUESTED", "CANCELED"]).nullish(),
   items: z.array(itemSchema).min(1).max(50),
   raw: z.unknown().optional(),
 });
@@ -73,7 +79,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return json({ error: "Dữ liệu đơn không hợp lệ.", detail: parsed.error.issues.slice(0, 5) }, 400);
   }
-  const { items, pageAccount, raw, ...o } = parsed.data;
+  const { items, pageAccount, raw, ebayCancel, ...o } = parsed.data;
   const wrongAcc = await checkPageAccount(account, pageAccount);
   if (wrongAcc) return json({ error: wrongAcc, mismatch: true }, 409);
 
@@ -130,15 +136,23 @@ export async function POST(req: Request) {
       if (color !== undefined) values.color = color ? await canonicalColor(productTypeId, color) : null;
       const sz = size || sizeFromVariation(it.variation);
       if (sz) values.size = normalizeSize(sz);
-      // Ảnh đã dùng cho từ 2 listing khác trở lên = ảnh mẫu dùng chung (không phải design) → bỏ
+      // Ảnh đã dùng cho từ 2 listing khác trở lên = ảnh mẫu dùng chung → vẫn lưu & hiện ảnh,
+      // chỉ không dùng để ghép design bằng ảnh (trước đây bị xoá ảnh luôn)
       const guid = it.imageUrl?.match(/\/g\/([^/]+)\//)?.[1];
+      let shared = false;
       if (guid) {
         const [{ n }] = await tx
           .select({ n: sql<number>`count(distinct ${orderItems.itemId})::int` })
           .from(orderItems)
           .where(and(sql`${orderItems.imageUrl} like ${"%/g/" + guid + "/%"}`, ne(orderItems.itemId, it.itemId)));
-        if (n >= 2) values.imageUrl = null;
+        shared = n >= 2;
       }
+      values.imageShared = shared;
+      if (shared) {
+        values.imageHash = null;
+        values.printHash = null;
+      }
+      values.imageNote = it.imageUrl ? null : (it.imageNote ?? "Tiện ích không lấy được ảnh trên trang eBay");
       const match = match0;
       // Dòng gốc đã tách: giữ số lượng / màu / size đã chia trên web
       if (match?.split) {
@@ -147,7 +161,10 @@ export async function POST(req: Request) {
         delete values.size;
       }
       // Ảnh đổi thì tính lại dấu ảnh
-      if (match && (match.imageUrl ?? null) !== ((values.imageUrl as string | null | undefined) ?? null)) values.imageHash = null;
+      if (match && (match.imageUrl ?? null) !== ((values.imageUrl as string | null | undefined) ?? null)) {
+        values.imageHash = null;
+        values.printHash = null;
+      }
       if (match) await tx.update(orderItems).set(values).where(eq(orderItems.id, match.id));
       else await tx.insert(orderItems).values({ ...(values as typeof orderItems.$inferInsert), orderId: row.id });
       // Nhớ màu theo Item ID cho lần sau (phôi chỉ do fulfill lưu)
@@ -167,12 +184,16 @@ export async function POST(req: Request) {
   // Ghép design ngay khi đơn về; lỗi ghép không làm hỏng việc get đơn
   let status = saved.status;
   try {
-    await ensureItemHashes(saved.id);
-    await matchOrder(saved.id);
-    const after = await db.query.orders.findFirst({ where: eq(orders.id, saved.id), columns: { status: true } });
-    status = after?.status ?? status;
+    if (ebayCancel !== "CANCELED") {
+      await ensureItemHashes(saved.id);
+      await matchOrder(saved.id);
+    }
   } catch (e) {
     console.error("matchOrder", e);
   }
+  // Đơn đã huỷ trên eBay → lưu thẳng Đã huỷ (không vào danh sách đi đơn); khách xin huỷ → tạm giữ
+  if (ebayCancel) await applyEbayCancel(account.id, saved.ebayOrderId, ebayCancel);
+  const after = await db.query.orders.findFirst({ where: eq(orders.id, saved.id), columns: { status: true } });
+  status = after?.status ?? status;
   return json({ ok: true, created: !existing, orderId: saved.id, status });
 }

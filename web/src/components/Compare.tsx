@@ -16,6 +16,8 @@ export type CompareEntry = {
   title: string;
   variation: string | null;
   ebayImage: string | null;
+  // Ảnh dùng chung / lý do không có ảnh
+  ebayNote?: string | null;
   designId: string | null;
   designTitle: string | null;
   designPreview: string | null;
@@ -81,6 +83,7 @@ export function CompareView(props: {
   nextDisabled?: boolean;
   onClose?: () => void;
   ebayImage: string | null;
+  ebayNote?: string | null;
   ebayLabel?: string | null;
   designTitle: string | null;
   files: ViewFile[];
@@ -186,7 +189,8 @@ export function CompareView(props: {
           </div>
           <div className={`cmpimg ${zoomL ? "zoomed" : ""}`} style={{ background: "#fff" }} onClick={() => setZoomL(!zoomL)}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {big ? <img src={big} alt="" /> : <span className="muted">Không có ảnh eBay</span>}
+            {big ? <img src={big} alt="" /> : <span className="muted">{props.ebayNote ? `Không có ảnh eBay · ${props.ebayNote}` : "Không có ảnh eBay"}</span>}
+            {big && props.ebayNote && <span className="cmpnote">{props.ebayNote}</span>}
           </div>
         </div>
         <div className="cmppane">
@@ -405,6 +409,7 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
       nextDisabled={idx === entries.length - 1}
       onClose={() => setIdx(null)}
       ebayImage={e.ebayImage}
+      ebayNote={e.ebayNote}
       ebayLabel={e.variation}
       designTitle={chosen?.title ?? e.designTitle}
       files={files}

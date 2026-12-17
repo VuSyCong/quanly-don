@@ -156,6 +156,8 @@ export const orders = pgTable(
     orderTotal: numeric("order_total", { precision: 12, scale: 2 }),
     earnings: numeric("earnings", { precision: 12, scale: 2 }),
     currency: text("currency"),
+    // Tiền tệ khách trả (giá sản phẩm, tổng đơn) — site AU là AU $, còn earnings vẫn US $
+    buyerCurrency: text("buyer_currency"),
     buyerNote: text("buyer_note"),
     // Ghi chú khi tách sản phẩm ("khách yêu cầu nhiều mẫu khác nhau") + ảnh tin nhắn của khách
     splitNote: text("split_note"),
@@ -197,6 +199,10 @@ export const orderItems = pgTable(
     variationId: text("variation_id"),
     title: text("title").notNull(),
     imageUrl: text("image_url"),
+    // Ảnh này dùng chung cho nhiều listing khác nhau (ảnh mẫu, bảng size…): vẫn hiện, nhưng không dùng để ghép design bằng ảnh
+    imageShared: boolean("image_shared").notNull().default(false),
+    // Lý do không có ảnh (để tra khi đơn về thiếu ảnh)
+    imageNote: text("image_note"),
     variation: text("variation"),
     quantity: integer("quantity").notNull().default(1),
     price: numeric("price", { precision: 12, scale: 2 }),

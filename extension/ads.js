@@ -39,7 +39,7 @@
         c.textContent = dm(d);
         c.title = "Chọn ngày này trên eBay rồi bấm Gửi ads về web";
         c.addEventListener("click", () => {
-          if (!onAdsPage) return location.assign("https://www.ebay.com/sh/ads/dashboard");
+          if (!onAdsPage) return location.assign(location.origin + "/sh/ads/dashboard");
           const [y, m, dd] = d.split("-");
           Q.toast("Bấm ô thời gian → Custom → chọn " + m + "/" + dd + "/" + y + " đến " + m + "/" + dd + "/" + y + ", rồi bấm Gửi ads về web", "info", 9000);
         });
@@ -64,7 +64,7 @@
       el.appendChild(b);
     } else if (missing && missing.length) {
       const a = document.createElement("a");
-      a.href = "https://www.ebay.com/sh/ads/dashboard";
+      a.href = location.origin + "/sh/ads/dashboard";
       a.className = "qld-ads-send";
       a.textContent = "Mở Advertising";
       el.appendChild(a);
@@ -100,11 +100,17 @@
     return m ? parseFloat(m[1]) : 0;
   };
 
-  /** Khoảng ngày đang chọn ở ô thời gian: "11/27/2026 - 11/27/2026" → ["2026-11-27", "2026-11-27"]. */
+  /**
+   * Khoảng ngày đang chọn ở ô thời gian. eBay Mỹ: "11/27/2026 - 11/27/2026" (tháng/ngày);
+   * eBay Úc: "27/11/2026 - 27/11/2026" (ngày/tháng) → ["2026-11-27", "2026-11-27"].
+   */
+  const DAY_FIRST = /\.com\.au$|\.co\.uk$/.test(location.hostname);
   function selectedRange() {
     for (const s of document.querySelectorAll(".dash-time-filter button span, .dash-time-filter button")) {
       const m = (s.textContent || "").match(/(\d{2})\/(\d{2})\/(\d{4})\s*-\s*(\d{2})\/(\d{2})\/(\d{4})/);
-      if (m) return [m[3] + "-" + m[1] + "-" + m[2], m[6] + "-" + m[4] + "-" + m[5]];
+      if (!m) continue;
+      const iso = (a, b, y) => (DAY_FIRST ? y + "-" + b + "-" + a : y + "-" + a + "-" + b);
+      return [iso(m[1], m[2], m[3]), iso(m[4], m[5], m[6])];
     }
     return null;
   }
@@ -114,6 +120,10 @@
     const col = {};
     for (const h of document.querySelectorAll('[role="columnheader"][data-field]')) col[h.getAttribute("data-field")] = h.getAttribute("aria-colindex");
     if (!col.adFees) return { error: "Không thấy cột “Ad fees” trong bảng chiến dịch. Bật đủ cột (Customize metrics) rồi thử lại." };
+    // eBay Úc mặc định hiện AU $: web cộng phí quảng cáo theo US $ nên không nhận số AU $
+    const feeCells = [...document.querySelectorAll('[role="cell"][data-colindex="' + col.adFees + '"]')].map((c) => c.textContent || "");
+    if (feeCells.some((t) => /AU\s*\$|A\$/.test(t)))
+      return { error: "Bảng quảng cáo đang tính AU $. Đổi Currency preferences sang USD (góc trên bảng quảng cáo) rồi lấy lại." };
     const missingCols = ["sales", "clicks", "impressions", "qtySold"].filter((f) => !col[f]);
     const num = (el) => {
       if (!el) return 0;

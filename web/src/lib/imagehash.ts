@@ -106,7 +106,7 @@ export async function hashImageUrl(url: string): Promise<string | null> {
 export async function ensureItemHashes(orderId: string) {
   const items = await db.select().from(schema.orderItems).where(eq(schema.orderItems.orderId, orderId));
   for (const it of items) {
-    if ((it.imageHash && it.printHash) || !it.imageUrl) continue;
+    if ((it.imageHash && it.printHash) || !it.imageUrl || it.imageShared) continue;
     const h = await hashImageBoth(it.imageUrl);
     if (h) await db.update(schema.orderItems).set({ imageHash: h.d, printHash: h.p }).where(eq(schema.orderItems.id, it.id));
   }

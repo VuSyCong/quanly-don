@@ -38,6 +38,19 @@
     return null;
   }
 
+  /**
+   * Trạng thái huỷ trên trang chi tiết: đọc tiêu đề/khối trạng thái đơn (không đọc nút "Cancel order" có sẵn ở mọi đơn).
+   * CANCELED = đơn đã huỷ, REQUESTED = khách đang xin huỷ, null = bình thường.
+   */
+  function cancelState() {
+    const boxes = [...document.querySelectorAll('.status-summary, .summary-info, [class*="status-summary"], [class*="order-status"]')];
+    const heads = [...document.querySelectorAll("h1, h2")].slice(0, 6);
+    const text = [...boxes, ...heads].map((e) => (e.textContent || "").replace(/\s+/g, " ").trim()).join(" | ");
+    if (/cancell?ation request(ed)?|request(ed|s)? to cancel|asked to cancel|wants to cancel|cancel request/i.test(text)) return "REQUESTED";
+    if (/(^|\| )(order )?cancell?ed\b|order (was |has been )?cancell?ed|this order is cancell?ed/i.test(text)) return "CANCELED";
+    return null;
+  }
+
   function collect() {
     const texts = [...document.scripts].map((s) => s.textContent || "").filter((t) => t.includes("$meshorder_C"));
     const order = window.QLDParse.parseOrder(texts);
@@ -47,6 +60,7 @@
     order.items.forEach((it) => (it.imageUrl = it.imageUrl || imageForItem(it.itemId) || null));
     order.items = order.items.filter((it) => it.itemId);
     order.pageAccount = Q.pageAccount();
+    order.ebayCancel = cancelState();
     return order;
   }
 
@@ -61,10 +75,40 @@
     }
     if (!r || !r.ok) return setState(r && r.data && r.data.error ? r.data.error : "", "warn");
     const k = r.data.known[id];
+    const cancel = cancelState();
+    if (cancel === "CANCELED") {
+      if (k && k.status === "CANCELLED") {
+        btn.hidden = true;
+        setState("Đơn đã huỷ · web đã ghi Đã huỷ", "muted");
+      } else if (k) {
+        btn.textContent = "Cập nhật: đơn đã huỷ";
+        setState("Web chưa biết đơn này đã huỷ", "warn");
+      } else {
+        btn.hidden = true;
+        setState("Đơn đã huỷ – không cần get", "muted");
+      }
+      return;
+    }
     if (k) {
       btn.textContent = "Cập nhật đơn";
       setState("Đã get · " + (Q.STATUS[k.status] || k.status), "ok");
-    } else setState("Chưa get", "warn");
+    } else setState(cancel === "REQUESTED" ? "Khách xin huỷ · chưa get" : "Chưa get", "warn");
+  }
+
+  /** Đã get rồi mà eBay báo huỷ: gửi thẳng trạng thái huỷ, không cần chọn phôi lại. */
+  async function sendCancel(order) {
+    btn.disabled = true;
+    btn.textContent = "Đang cập nhật…";
+    const r = await Q.api("/api/ext/known", { pageAccount: order.pageAccount, orderIds: [order.ebayOrderId], cancels: { [order.ebayOrderId]: "CANCELED" } });
+    btn.disabled = false;
+    if (r && r.ok) {
+      Q.toast("Đã chuyển đơn " + order.ebayOrderId + " sang Đã huỷ trên web", "ok");
+      btn.hidden = true;
+      setState("Đơn đã huỷ · web đã ghi Đã huỷ", "muted");
+    } else {
+      btn.textContent = "Cập nhật: đơn đã huỷ";
+      Q.toast((r && r.data && r.data.error) || "Không cập nhật được.", "error", 10000);
+    }
   }
 
   const SIZE_NORMAL = { XSMALL: "XS", SMALL: "S", MEDIUM: "M", LARGE: "L", XLARGE: "XL", XXL: "2XL", XXXL: "3XL", XXXXL: "4XL", XXXXXL: "5XL" };
@@ -238,7 +282,7 @@
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 8000);
     try {
-      const res = await fetch(`https://www.ebay.com/itm/${itemId}`, { credentials: "include", signal: ctrl.signal });
+      const res = await fetch(`${location.origin}/itm/${itemId}`, { credentials: "include", signal: ctrl.signal });
       if (!res.ok) return null;
       const html = await res.text();
       const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
@@ -258,6 +302,8 @@
     const order = collect();
     if (!order) return Q.toast("Không đọc được dữ liệu đơn. Hãy tải lại trang rồi bấm lại.", "error", 8000);
     if (!order.items.length) return Q.toast("Không tìm thấy sản phẩm trong đơn.", "error", 8000);
+    if (order.ebayCancel === "CANCELED") return sendCancel(order);
+    if (order.ebayCancel === "REQUESTED" && btn.textContent === "Get đơn" && !confirm("Khách đang xin huỷ đơn này. Vẫn get đơn về web?\n(Đơn sẽ vào mục Tạm giữ cho tới khi xử lý yêu cầu huỷ.)")) return;
     btn.disabled = true;
     const label = btn.textContent;
     btn.textContent = "Đang đọc ảnh sản phẩm…";

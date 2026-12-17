@@ -10,7 +10,7 @@ async function backfillImageHashes() {
   const rows = await db
     .select({ id: orderItems.id, url: orderItems.imageUrl })
     .from(orderItems)
-    .where(and(isNull(orderItems.imageHash), isNotNull(orderItems.imageUrl)));
+    .where(and(isNull(orderItems.imageHash), isNotNull(orderItems.imageUrl), eq(orderItems.imageShared, false)));
   let n = 0;
   for (const r of rows) {
     const h = await hashImageUrl(r.url!);
@@ -33,7 +33,7 @@ async function backfillPrintHashes() {
     .select({ id: orderItems.id, url: orderItems.imageUrl })
     .from(orderItems)
     .innerJoin(orders, eq(orders.id, orderItems.orderId))
-    .where(and(isNull(orderItems.printHash), isNotNull(orderItems.imageUrl)))
+    .where(and(isNull(orderItems.printHash), isNotNull(orderItems.imageUrl), eq(orderItems.imageShared, false)))
     .orderBy(
       sql`case when ${orderItems.matchType} in ('EXACT','CONFIRMED') then 0
                when ${orders.status} in ('NEW','NO_DESIGN','DESIGNING','CHECKING','READY') then 1 else 2 end`,

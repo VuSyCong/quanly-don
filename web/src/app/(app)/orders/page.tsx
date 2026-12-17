@@ -244,6 +244,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         title: it.title,
         variation: [it.variation, it.color].filter(Boolean).join(" · ") || null,
         ebayImage: it.imageUrl,
+      ebayNote: it.imageShared ? "Ảnh dùng chung nhiều listing · không dùng để ghép design" : it.imageNote,
         designId: it.design?.id ?? null,
         designTitle: it.design ? `#${it.design.code} ${it.design.title}` : null,
         designPreview: df?.previewPath ? fileUrl(df.previewPath) : null,

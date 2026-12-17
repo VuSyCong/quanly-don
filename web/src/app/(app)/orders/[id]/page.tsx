@@ -71,6 +71,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
       title: it.title,
       variation: [it.variation, it.color].filter(Boolean).join(" · ") || null,
       ebayImage: it.imageUrl,
+      ebayNote: it.imageShared ? "Ảnh dùng chung nhiều listing · không dùng để ghép design" : it.imageNote,
       designId: it.design?.id ?? null,
       designTitle: it.design ? `#${it.design.code} ${it.design.title}` : null,
       designPreview: df?.previewPath ? fileUrl(df.previewPath) : null,
@@ -210,13 +211,13 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
                   <div className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
                     <CompareTrigger k={it.id}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {it.imageUrl ? <img className="thumb" src={it.imageUrl} alt="" /> : <span className="thumb" />}
+                      {it.imageUrl ? <img className="thumb" src={it.imageUrl} alt="" /> : <span className="thumb" title={it.imageNote ?? "Không có ảnh eBay"} />}
                     </CompareTrigger>
                     <div style={{ flex: 1 }}>
                       <strong>{it.title}</strong>
                       <div className="muted">
                         {it.variation ? `${it.variation} · ` : ""}SL {it.quantity} · Item {it.itemId}
-                        {it.price ? ` · ${money(it.price, order.currency)}` : ""}
+                        {it.price ? ` · ${money(it.price, order.buyerCurrency ?? order.currency)}` : ""}
                       </div>
                     </div>
                     <span className={`badge ${templateOnly ? "warn" : m.tone}`}>
@@ -562,7 +563,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
           <h2>Tiền</h2>
           <dl className="kv">
             <dt>Order total</dt>
-            <dd>{money(order.orderTotal, order.currency)}</dd>
+            <dd>{money(order.orderTotal, order.buyerCurrency ?? order.currency)}</dd>
             <dt>Doanh thu</dt>
             <dd>
               <strong>{money(order.earnings, order.currency)}</strong>{" "}
