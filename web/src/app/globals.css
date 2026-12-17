@@ -902,3 +902,8 @@ a.tbitem { display: block; text-decoration: none; }
 .cmpnote { position: absolute; left: 12px; bottom: 12px; background: rgba(20, 24, 33, 0.78); color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 6px; }
 .tdlines { margin: 4px 0 8px; padding-left: 18px; display: grid; gap: 4px; }
 a.kpilink { text-decoration: none; color: inherit; } a.kpilink:hover { outline: 1px solid var(--accent-line); }
+.ftable td { padding-top: 6px; padding-bottom: 6px; }
+.ftable tr.fgroup td { background: var(--surface-2); cursor: pointer; font-weight: 600; }
+.ftable tr.fgroup .muted { font-weight: 400; }
+.ftable td.facc { padding-left: 26px; }
+.ftable th.sortable { cursor: pointer; user-select: none; }

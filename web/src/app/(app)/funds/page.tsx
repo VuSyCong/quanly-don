@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/auth";
 import { FUNDS_STALE_DAYS, fundsRows, isDaily, payoutRemindMin } from "@/lib/funds";
-import { timeAgo } from "@/lib/format";
+import FundsTable from "./FundsTable";
 import { saveRemindMin } from "./actions";
 
 export const metadata = { title: "Tiền eBay" };
@@ -13,8 +13,7 @@ export default async function FundsPage() {
   const [rows, min] = await Promise.all([fundsRows(null), payoutRemindMin()]);
   const has = rows.filter((r) => r.updatedAt);
   const remind = rows.filter((r) => r.remind);
-  // Acc nhiều tiền có thể rút lên đầu, acc chưa có số xuống cuối
-  const sorted = [...rows].sort((a, b) => Number(!!b.updatedAt) - Number(!!a.updatedAt) || (b.available ?? 0) - (a.available ?? 0));
+  const avail = sum(has.map((r) => r.available));
 
   return (
     <>
@@ -22,7 +21,6 @@ export default async function FundsPage() {
         <h1>Tiền eBay</h1>
         <p className="muted">
           Số từ trang Payments → Summary của eBay. Mở trang đó trên trình duyệt của từng acc (ebay.com hoặc ebay.com.au), tiện ích 0.6.1 sẽ tự gửi số về.
-          {has.length < rows.length && ` ${rows.length - has.length}/${rows.length} acc chưa có số.`}
         </p>
       </header>
 
@@ -30,7 +28,9 @@ export default async function FundsPage() {
         <div className="kpi">
           <div className="lbl">Tổng tiền</div>
           <div className="val">{usd(sum(has.map((r) => r.total)))}</div>
-          <div className="sub">{has.length} acc có số</div>
+          <div className="sub">
+            {has.length}/{rows.length} acc có số
+          </div>
         </div>
         <div className="kpi">
           <div className="lbl">Đang hold</div>
@@ -42,7 +42,7 @@ export default async function FundsPage() {
         </div>
         <div className="kpi">
           <div className="lbl">Có thể rút</div>
-          <div className="val pos">{usd(sum(has.map((r) => r.available)))}</div>
+          <div className={`val ${avail < 0 ? "neg" : "pos"}`}>{usd(avail)}</div>
         </div>
       </div>
 
@@ -51,56 +51,30 @@ export default async function FundsPage() {
           <b>
             {remind.length} acc có trên ${min} có thể rút nhưng payout chưa để Daily:
           </b>{" "}
-          {remind.map((r) => `${r.name} (${r.schedule || "chưa rõ lịch"})`).join(", ")}. Seller của các acc này đã được nhắc trong Việc cần làm.
+          {remind.slice(0, 6).map((r) => r.name).join(", ")}
+          {remind.length > 6 ? ` và ${remind.length - 6} acc khác` : ""}. Bấm lọc “Cần nhắc payout” để xem hết. Seller của các acc này đã được nhắc trong Việc cần làm.
         </div>
       )}
 
-      <section className="card">
-        <div className="tablewrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Acc</th>
-                <th className="num">Tổng</th>
-                <th className="num">Hold</th>
-                <th className="num">Xử lý</th>
-                <th className="num">Có thể rút</th>
-                <th>Payout</th>
-                <th>Cập nhật</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <strong>{r.name}</strong>
-                    {r.sellerName && <div className="muted small">{r.sellerName}</div>}
-                  </td>
-                  <td className="num">{usd(r.total)}</td>
-                  <td className="num">{usd(r.onHold)}</td>
-                  <td className="num">{usd(r.processing)}</td>
-                  <td className={`num ${r.available != null && r.available < 0 ? "neg" : r.remind ? "pos" : ""}`}>
-                    <b>{usd(r.available)}</b>
-                  </td>
-                  <td>{r.schedule ? <span className={`badge ${isDaily(r.schedule) ? "good" : r.remind ? "warn" : ""}`}>{r.schedule}</span> : <span className="muted">—</span>}</td>
-                  <td className="muted">
-                    {r.updatedAt ? (
-                      <>
-                        {timeAgo(r.updatedAt)} {r.stale && <span className="badge warn">Cũ</span>}
-                      </>
-                    ) : (
-                      <span className="badge">Chưa có số</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="muted small">
-          Số cũ hơn {FUNDS_STALE_DAYS} ngày ghi “Cũ”: nhờ seller mở lại trang Payments → Summary. Có thể rút âm thường do hoàn tiền đơn huỷ.
-        </p>
-      </section>
+      <FundsTable
+        rows={rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          seller: r.sellerName ?? "Chưa gán seller",
+          total: r.total,
+          available: r.available,
+          processing: r.processing,
+          onHold: r.onHold,
+          schedule: r.schedule,
+          updatedAt: r.updatedAt ? r.updatedAt.toISOString() : null,
+          stale: r.stale,
+          remind: r.remind,
+          daily: isDaily(r.schedule),
+        }))}
+      />
+      <p className="muted small">
+        Số cũ hơn {FUNDS_STALE_DAYS} ngày ghi “Cũ”: nhờ seller mở lại trang Payments → Summary. “Tiền sắp về” = acc để payout Daily và có tiền có thể rút, eBay sẽ tự chuyển về ngân hàng.
+      </p>
 
       {me.role === "ADMIN" && (
         <section className="card">
