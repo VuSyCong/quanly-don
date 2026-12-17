@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { asc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
 import { requireUser, isAdminLike } from "@/lib/auth";
@@ -130,6 +131,13 @@ export default async function DashboardPage({
 
   let accountIds: string[] | null = admin ? null : accounts.map((a) => a.id);
   if (admin && sp.seller) accountIds = accounts.filter((a) => a.sellerId === sp.seller).map((a) => a.id);
+  // Ô "Tiền eBay đang hold" (admin) — theo acc đang lọc
+  const funds = await (async () => {
+    if (!admin) return { has: 0, hold: 0, avail: 0 };
+    const { fundsRows } = await import("@/lib/funds");
+    const fr = (await fundsRows(accountIds ?? null)).filter((r) => r.updatedAt);
+    return { has: fr.length, hold: fr.reduce((s, r) => s + (r.onHold ?? 0), 0), avail: fr.reduce((s, r) => s + (r.available ?? 0), 0) };
+  })();
   if (sp.acc && accounts.some((a) => a.id === sp.acc)) accountIds = [sp.acc];
   const f: Filter = { from: r.from, to: r.to, accountIds };
   const fPrev: Filter = { from: prev.from, to: prev.to, accountIds };
@@ -430,6 +438,11 @@ export default async function DashboardPage({
           <div className="sub">Biên {pct(p, total.earnings)}</div>
           <Delta cur={p} prev={profit(o)} label={prev.label} />
         </div>
+        <Link href="/funds" className="kpi kpilink">
+          <div className="lbl">Tiền eBay đang hold</div>
+          <div className="val hwarn">{funds.has ? usd(funds.hold) : "—"}</div>
+          <div className="sub">{funds.has ? `Có thể rút ${usd(funds.avail)} · ${funds.has} acc` : "Chưa có số · mở Payments → Summary"}</div>
+        </Link>
       </div>
 
       {total.noCost > 0 && (

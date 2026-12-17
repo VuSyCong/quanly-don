@@ -86,6 +86,24 @@ function Group({ title, items, empty, late, fulfill }: { title: string; items: T
                   )}
                 </div>
               </details>
+            ) : a.lines ? (
+              <details key={a.key} className="tdexpand">
+                <summary className="mtodoitem">
+                  <b className={`tbn ${a.tone}`}>{a.n}</b>
+                  <span>{a.text}</span>
+                  <svg className="mchev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </summary>
+                <div className="tdexpbody">
+                  <ul className="tdlines">
+                    {a.lines.map((l) => (
+                      <li key={l}>{l}</li>
+                    ))}
+                  </ul>
+                  {a.hint && <p className="muted small">{a.hint}</p>}
+                </div>
+              </details>
             ) : (
             <Link key={a.key} href={a.href} className="mtodoitem">
               <b className={`tbn ${a.tone}`}>{a.n}</b>

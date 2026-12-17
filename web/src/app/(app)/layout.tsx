@@ -46,6 +46,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     const hc = await healthCounts(await allowedAccountIds(user));
     items.push({ href: "/health", match: "/health", label: "Sức khoẻ acc", icon: "pulse", count: hc.bad });
   }
+  if (admin) items.push({ href: "/funds", match: "/funds", label: "Tiền eBay", icon: "wallet" });
   if (admin || user.role === "FULFILL") {
     const pc = await openPingCount(await allowedAccountIds(user));
     items.push({ href: "/late", match: "/late", label: "Đơn chậm tracking", icon: "clock", count: pc });

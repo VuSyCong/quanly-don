@@ -10,7 +10,7 @@ import { LATE_DAYS, lateCount } from "./late";
 const { orders, ebayAccounts } = schema;
 const NOT_SHIPPED = sql`${orders.status} not in ('TRACKED','ADDED','DONE','CANCELLED')`;
 
-export type TodoItem = { key: string; text: string; n: number; href: string; tone: "bad" | "warn" | "blue" };
+export type TodoItem = { key: string; text: string; n: number; href: string; tone: "bad" | "warn" | "blue"; lines?: string[]; hint?: string };
 export type Daily = { key: string; label: string; done: boolean; detail: string; href: string; accs?: { name: string; ok: boolean; at: Date | null }[] };
 
 const startOfTodayVN = () => new Date(`${todayVN()}T00:00:00+07:00`);
@@ -99,6 +99,20 @@ export async function loadTodo(accountIds: string[] | null) {
   const low = adsY.filter((r) => r.priorityFee + r.offsiteFee >= 1 && r.adSales / (r.priorityFee + r.offsiteFee) < 1.5);
   if (low.length) watch.push({ key: "ads-roas", text: "acc có ROAS hôm qua dưới 1.5", n: low.length, href: "/ads", tone: "warn" });
   if (failed) watch.push({ key: "failed", text: "đơn lỗi khi gửi nhà in", n: failed, href: "/orders?tab=failed", tone: "bad" });
+
+  // Tiền có thể rút trên ngưỡng mà payout chưa để Daily → nhắc chuyển (không ghi số tiền)
+  const { payoutReminders } = await import("./funds");
+  const pay = await payoutReminders(accountIds);
+  if (pay.length)
+    watch.push({
+      key: "payout",
+      text: "acc nên chuyển lịch payout sang Daily",
+      n: pay.length,
+      href: "/todo",
+      tone: "warn",
+      lines: pay.map((p) => `${p.name} · đang ${p.schedule || "chưa rõ lịch"}`),
+      hint: "Trên eBay: Payments → Payouts → Payout schedule → Daily. Đổi xong mở lại trang Payments → Summary để cập nhật.",
+    });
 
   return { daily, urgent, watch, doneN: daily.filter((d) => d.done).length };
 }

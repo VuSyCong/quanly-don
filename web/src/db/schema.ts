@@ -716,3 +716,18 @@ export const orderPings = pgTable(
   },
   (t) => [index("order_pings_order_idx").on(t.orderId), index("order_pings_open_idx").on(t.repliedAt)],
 );
+
+// Tiền trên eBay (Payments → Summary) của từng acc — tiện ích gửi khi mở trang, giữ bản mới nhất
+export const accountFunds = pgTable("account_funds", {
+  accountId: text("account_id")
+    .primaryKey()
+    .references(() => ebayAccounts.id, { onDelete: "cascade" }),
+  total: numeric("total", { precision: 12, scale: 2 }),
+  available: numeric("available", { precision: 12, scale: 2 }),
+  processing: numeric("processing", { precision: 12, scale: 2 }),
+  onHold: numeric("on_hold", { precision: 12, scale: 2 }),
+  // Monthly · Weekly · Daily · (chữ khác eBay hiện)
+  schedule: text("schedule"),
+  currency: text("currency").notNull().default("USD"),
+  updatedAt: updatedAt(),
+});

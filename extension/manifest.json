@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Quản lý đơn eBay",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Lấy đơn từ eBay Seller Hub về web quản lý đơn.",
   "permissions": [
     "storage",
@@ -77,6 +77,20 @@
       "js": [
         "common.js",
         "health.js"
+      ],
+      "css": [
+        "ui.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.ebay.com/mes/*",
+        "https://www.ebay.com.au/mes/*"
+      ],
+      "js": [
+        "common.js",
+        "funds.js"
       ],
       "css": [
         "ui.css"
