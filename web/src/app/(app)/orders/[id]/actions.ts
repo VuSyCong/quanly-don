@@ -373,3 +373,41 @@ export async function placeNowAction(_prev: State, formData: FormData): Promise<
   revalidatePath("/orders", "layout");
   return r;
 }
+
+/** Gỡ một design khỏi danh sách "nhiều design giống nhau" của sản phẩm này (không gợi ý lại design đó cho sản phẩm này). */
+export async function dropCandidate(orderItemId: string, designId: string, undo = false) {
+  const fd = new FormData();
+  fd.set("orderItemId", orderItemId);
+  const { user, item } = await itemFromForm(fd);
+  if (!item) return { error: "Không tìm thấy sản phẩm." };
+  const rejected = undo ? item.rejectedDesignIds.filter((x) => x !== designId) : [...new Set([...item.rejectedDesignIds, designId])];
+  const patch: Partial<typeof orderItems.$inferInsert> = { rejectedDesignIds: rejected };
+  let rematch = true;
+  if (!undo) {
+    const left = (item.matchCandidates ?? []).filter((x) => x !== designId);
+    if (item.matchType === "POSSIBLE" && left.length) {
+      // Còn design trong danh sách → giữ gợi ý, chuyển sang design còn lại nếu vừa gỡ đúng design đang gợi ý
+      patch.matchCandidates = left.length > 1 ? left : null;
+      if (item.designId === designId) patch.designId = left[0];
+      rematch = false;
+    } else if (item.designId === designId && item.matchType === "POSSIBLE") {
+      patch.designId = null;
+      patch.matchType = "NONE";
+      patch.matchScore = null;
+      patch.matchCandidates = null;
+    }
+  } else if (item.matchType === "POSSIBLE" || item.matchType === "NONE") {
+    // Hoàn tác: đưa design vừa gỡ về lại danh sách
+    const back = [...new Set([...(item.matchCandidates ?? (item.designId ? [item.designId] : [])), designId])];
+    patch.matchType = "POSSIBLE";
+    patch.designId = item.designId ?? designId;
+    patch.matchCandidates = back.length > 1 ? back : null;
+    rematch = false;
+  }
+  await db.update(orderItems).set(patch).where(eq(orderItems.id, item.id));
+  // Còn gợi ý thì giữ nguyên danh sách đã lọc (ghép lại từ đầu có thể đưa design khác vào)
+  if (rematch) await matchOrder(item.orderId);
+  await logActivity(user.id, undo ? "match_candidate_undo" : "match_candidate_drop", item.orderId, { itemId: item.itemId, designId });
+  revalidatePath(`/orders/${item.orderId}`);
+  return { ok: true };
+}

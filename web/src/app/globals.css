@@ -907,3 +907,10 @@ a.kpilink { text-decoration: none; color: inherit; } a.kpilink:hover { outline: 
 .ftable tr.fgroup .muted { font-weight: 400; }
 .ftable td.facc { padding-left: 26px; }
 .ftable th.sortable { cursor: pointer; user-select: none; }
+.cmpcand { position: relative; display: inline-flex; flex: none; }
+.cmpcand > button:first-child { padding-right: 26px; }
+.cmpcand.on > button:first-child { border-color: #6d95ff; background: rgba(109,149,255,.18); }
+.cmpcands .cmpcand .cmpx { position: absolute; top: 3px; right: 3px; height: 20px; width: 20px; padding: 0; justify-content: center; border: none; border-radius: 50%; font-size: 15px; line-height: 1; color: #c9cdd4; background: rgba(255,255,255,.08); }
+.cmpcands .cmpcand .cmpx:hover { background: #d64545; color: #fff; }
+.cmpundo { display: inline-flex; align-items: center; gap: 8px; color: #c9cdd4; font-size: 12.5px; white-space: nowrap; }
+.cmpcands .cmpundo button { height: 28px; padding: 0 10px; border-color: #6d95ff; color: #9db8ff; }

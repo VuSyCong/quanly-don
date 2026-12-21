@@ -5,7 +5,7 @@ import { ReloadPinkButton } from "./ReloadPinkButton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { confirmMatch, rejectMatch, unlinkDesign } from "@/app/(app)/orders/[id]/actions";
+import { confirmMatch, dropCandidate, rejectMatch, unlinkDesign } from "@/app/(app)/orders/[id]/actions";
 import { approveDesign, rejectDesign } from "@/app/(app)/designs/actions";
 import { ShotStrip, useShots } from "@/components/ShotPaste";
 
@@ -265,9 +265,13 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [pick, setPick] = useState<Record<string, string>>({});
+  // Design đã bấm × gỡ khỏi danh sách giống nhau (theo sản phẩm)
+  const [dropped, setDropped] = useState<Record<string, string[]>>({});
+  const [undoDrop, setUndoDrop] = useState<{ key: string; designId: string; title: string } | null>(null);
   const e = idx === null ? null : entries[idx];
-  const cands = e?.candidates && e.candidates.length > 1 ? e.candidates : null;
-  const chosen = e && cands ? (cands.find((c) => c.designId === (pick[e.key] ?? e.designId)) ?? null) : null;
+  const visible = e?.candidates && e.candidates.length > 1 ? e.candidates.filter((c) => !(dropped[e.key] ?? []).includes(c.designId)) : null;
+  const cands = visible && visible.length > 1 ? visible : null;
+  const chosen = e && visible && visible.length ? (visible.find((c) => c.designId === (pick[e.key] ?? e.designId)) ?? visible[0]) : null;
 
   useEffect(() => {
     const open = (ev: Event) => {
@@ -386,6 +390,41 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
     return () => window.removeEventListener("keydown", onKey);
   }, [idx, go, act, cands, e, mode]);
 
+  const drop = async (designId: string, title: string) => {
+    if (!e || busy) return;
+    const left = (visible ?? []).filter((c) => c.designId !== designId);
+    setDropped((d) => ({ ...d, [e.key]: [...(d[e.key] ?? []), designId] }));
+    setUndoDrop({ key: e.key, designId, title });
+    if (pick[e.key] === designId) setPick((p) => ({ ...p, [e.key]: left[0]?.designId ?? "" }));
+    try {
+      await dropCandidate(e.key, designId);
+    } catch (x) {
+      setErr((x as Error).message);
+    }
+    // Gỡ hết → coi như "Không phải", sang sản phẩm tiếp theo
+    if (!left.length) {
+      setDone((d) => ({ ...d, [e.key]: "Đã bỏ gợi ý" }));
+      router.refresh();
+      if (idx !== null && idx < entries.length - 1) go(1);
+    }
+  };
+  const undo = async () => {
+    if (!undoDrop) return;
+    const u = undoDrop;
+    setUndoDrop(null);
+    setDropped((d) => ({ ...d, [u.key]: (d[u.key] ?? []).filter((x) => x !== u.designId) }));
+    setDone((d) => {
+      const n = { ...d };
+      if (n[u.key] === "Đã bỏ gợi ý") delete n[u.key];
+      return n;
+    });
+    try {
+      await dropCandidate(u.key, u.designId, true);
+    } catch (x) {
+      setErr((x as Error).message);
+    }
+  };
+
   if (!e) return null;
   const files: ViewFile[] = chosen
     ? chosen.full
@@ -418,20 +457,26 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
           <div className="cmpcands">
             <span className="muted">Có {cands.length} design giống nhau, chọn đúng cái (phím 1–{cands.length}):</span>
             {cands.map((c, i) => (
-              <button
-                key={c.designId}
-                type="button"
-                className={chosen?.designId === c.designId ? "on" : ""}
-                title={c.title}
-                onClick={() => setPick((p) => ({ ...p, [e.key]: c.designId }))}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {c.preview ? <img src={c.preview} alt="" /> : <span className="muted">—</span>}
-                <span>
-                  {i + 1}. {c.title}
-                </span>
-              </button>
+              <span key={c.designId} className={`cmpcand ${chosen?.designId === c.designId ? "on" : ""}`}>
+                <button type="button" title={c.title} onClick={() => setPick((p) => ({ ...p, [e.key]: c.designId }))}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {c.preview ? <img src={c.preview} alt="" /> : <span className="muted">—</span>}
+                  <span>
+                    {i + 1}. {c.title}
+                  </span>
+                </button>
+                {canAct && (
+                  <button type="button" className="cmpx" title="Bỏ design này khỏi danh sách" aria-label="Bỏ design này" onClick={() => drop(c.designId, c.title)}>
+                    ×
+                  </button>
+                )}
+              </span>
             ))}
+            {undoDrop && undoDrop.key === e.key && <UndoChip title={undoDrop.title} onUndo={undo} onGone={() => setUndoDrop(null)} />}
+          </div>
+        ) : undoDrop && e && undoDrop.key === e.key ? (
+          <div className="cmpcands">
+            <UndoChip title={undoDrop.title} onUndo={undo} onGone={() => setUndoDrop(null)} />
           </div>
         ) : null
       }
@@ -512,5 +557,20 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
         </>
       }
     />
+  );
+}
+
+function UndoChip({ title, onUndo, onGone }: { title: string; onUndo: () => void; onGone: () => void }) {
+  useEffect(() => {
+    const t = setTimeout(onGone, 8000);
+    return () => clearTimeout(t);
+  }, [onGone, title]);
+  return (
+    <span className="cmpundo">
+      Đã bỏ “{title.length > 28 ? title.slice(0, 28) + "…" : title}”
+      <button type="button" onClick={onUndo}>
+        Hoàn tác
+      </button>
+    </span>
   );
 }

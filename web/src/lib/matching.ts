@@ -4,12 +4,14 @@
 //    (các mốc chỉnh được ở Thư viện design → Cài đặt ghép)
 // 3) Còn lại → chưa có design (NONE)
 // Đơn cá nhân hoá luôn cần design riêng cho đơn (ORDER); design trùng Item ID chỉ là mẫu gốc.
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import { hashSimilarity, printSimilarity } from "./imagehash";
 import { getMatchSettings, type MatchSettings } from "./settings";
 import { db, schema } from "./db";
 import type { MatchType, OrderStatus } from "@/db/schema";
 
+// Trạng thái task Pink đã đóng (trùng PINK_CLOSED trong designreq; để riêng tránh import vòng)
+const PINK_CLOSED_M = ["done", "archived", "cancelled"];
 const { orders, orderItems, designs, designItems } = schema;
 
 /** Trạng thái đơn còn ở giai đoạn design, được phép tự tính lại. */
@@ -235,7 +237,7 @@ export function suggest(item: { title: string; imageHash: string | null; printHa
 export function deriveStatus(
   current: OrderStatus,
   personalized: boolean,
-  items: { matchType: MatchType; designId: string | null; designStatus?: string | null; split?: boolean }[],
+  items: { matchType: MatchType; designId: string | null; designStatus?: string | null; split?: boolean; pinkPending?: boolean }[],
 ): OrderStatus {
   if (!PRE_PRODUCTION.includes(current)) return current;
   // Design bị trả lại / ngừng dùng coi như chưa có
@@ -248,8 +250,8 @@ export function deriveStatus(
     return items.some((i) => i.designStatus === "CHECKING") ? "CHECKING" : "READY";
   }
   if (!personalized && items.some((i) => i.matchType === "POSSIBLE")) return "NEW";
-  // Có design đang bị trả lại để làm lại → coi như đang làm design
-  if (current === "DESIGNING" || items.some((i) => i.designStatus === "REJECTED")) return "DESIGNING";
+  // Có design đang bị trả lại để làm lại, hoặc đang chờ task Pink (dùng chung) → đang làm design
+  if (current === "DESIGNING" || items.some((i) => i.designStatus === "REJECTED" || i.pinkPending)) return "DESIGNING";
   return "NO_DESIGN";
 }
 
@@ -269,7 +271,7 @@ export async function matchOrder(orderId: string, lib?: Library) {
     : [];
   const exact = new Map(exactRows.map((r) => [r.itemId, r.designId]));
 
-  const result: { matchType: MatchType; designId: string | null; designStatus?: string | null; split?: boolean }[] = [];
+  const result: { matchType: MatchType; designId: string | null; designStatus?: string | null; split?: boolean; pinkPending?: boolean }[] = [];
   for (const it of order.items) {
     let matchType: MatchType = it.matchType;
     let designId = it.designId;
@@ -313,12 +315,39 @@ export async function matchOrder(orderId: string, lib?: Library) {
           .where(eq(orderItems.id, it.id));
       }
     }
+    // Chưa có design mà cùng Item ID đang có task Pink mở → dùng chung task đó (không gửi Pink lại)
+    let pinkPending = false;
+    if (!designId && !order.personalized && !it.split) {
+      const req = it.designRequestId
+        ? await db.query.designRequests.findFirst({ where: eq(schema.designRequests.id, it.designRequestId) })
+        : await db.query.designRequests.findFirst({
+            where: and(
+              eq(schema.designRequests.itemId, it.itemId),
+              eq(schema.designRequests.personalized, false),
+              or(isNull(schema.designRequests.status), notInArray(schema.designRequests.status, PINK_CLOSED_M)),
+            ),
+          });
+      if (req && !(req.status && PINK_CLOSED_M.includes(req.status))) {
+        if (req.designId && !it.rejectedDesignIds.includes(req.designId)) {
+          // Pink đã trả design (đang chờ duyệt) → gắn luôn như các đơn dùng chung task
+          designId = req.designId;
+          matchType = "CONFIRMED";
+          await db
+            .update(orderItems)
+            .set({ designRequestId: req.id, designId, matchType, matchScore: 100, matchImageScore: null, matchCandidates: null })
+            .where(eq(orderItems.id, it.id));
+        } else {
+          pinkPending = true;
+          if (it.designRequestId !== req.id) await db.update(orderItems).set({ designRequestId: req.id }).where(eq(orderItems.id, it.id));
+        }
+      }
+    }
     let designStatus: string | null = null;
     if (designId) {
       const d = await db.query.designs.findFirst({ where: eq(designs.id, designId), columns: { status: true } });
       designStatus = d?.status ?? null;
     }
-    result.push({ matchType, designId, designStatus, split: it.split });
+    result.push({ matchType, designId, designStatus, split: it.split, pinkPending });
   }
 
   const status = deriveStatus(order.status, order.personalized, result);
