@@ -259,6 +259,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         shirtHex: colorHex(it.color),
         personalizationText: o.personalizationText,
         candidates: it.matchType === "POSSIBLE" ? (it.matchCandidates ?? []).map((id) => cand.get(id)).filter((x) => !!x) : undefined,
+      // Đơn cá nhân hoá / dòng tách đang dùng design chung (gắn theo Item ID) → cần xác nhận riêng cho đơn
+      needOrderConfirm: (o.personalized || it.split) && !!it.design && it.design.status === "ACTIVE" && ["EXACT", "CONFIRMED"].includes(it.matchType),
       };
     }),
   );

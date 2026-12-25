@@ -86,6 +86,8 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
       shirtHex: colorHex(it.color),
       personalizationText: order.personalizationText,
       candidates: it.matchType === "POSSIBLE" ? (it.matchCandidates ?? []).map((id) => cand.get(id)).filter((x) => !!x) : undefined,
+      // Đơn cá nhân hoá / dòng tách đang dùng design chung (gắn theo Item ID) → cần xác nhận riêng cho đơn
+      needOrderConfirm: (order.personalized || it.split) && !!it.design && it.design.status === "ACTIVE" && ["EXACT", "CONFIRMED"].includes(it.matchType),
     };
   });
   const cents = (n: number | null) => (n === null || n === undefined ? "—" : `$${(n / 100).toFixed(2)}`);
@@ -204,7 +206,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
             {order.items.map((it) => {
               const m = MATCH_LABEL[it.matchType];
               const front = it.design?.files.find((f) => f.position === "FRONT") ?? it.design?.files[0];
-              const templateOnly = (order.personalized && it.matchType === "EXACT") || (it.split && (it.matchType === "EXACT" || it.matchType === "CONFIRMED"));
+              const templateOnly = (order.personalized && (it.matchType === "EXACT" || it.matchType === "CONFIRMED")) || (it.split && (it.matchType === "EXACT" || it.matchType === "CONFIRMED"));
               const kids = order.items.filter((x) => x.splitFrom === it.id).length;
               return (
                 <div key={it.id} className="itembox">

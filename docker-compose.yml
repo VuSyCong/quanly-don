@@ -37,6 +37,8 @@ services:
       UPLOAD_DIR: /data/uploads
       APP_URL: https://${DOMAIN}
       TZ: Asia/Ho_Chi_Minh
+      # Trần bộ nhớ đệm file design gốc (GB), mặc định 10
+      DESIGN_CACHE_GB: ${DESIGN_CACHE_GB:-10}
     volumes:
       - uploads:/data/uploads
     depends_on:

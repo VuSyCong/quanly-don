@@ -18,6 +18,7 @@ export type CompareEntry = {
   ebayImage: string | null;
   // Ảnh dùng chung / lý do không có ảnh
   ebayNote?: string | null;
+  needOrderConfirm?: boolean;
   designId: string | null;
   designTitle: string | null;
   designPreview: string | null;
@@ -298,7 +299,7 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
 
   const mode = !e
     ? null
-    : e.matchType === "POSSIBLE"
+    : e.matchType === "POSSIBLE" || e.needOrderConfirm
       ? "match"
       : e.designStatus === "CHECKING"
         ? "check"
@@ -489,7 +490,8 @@ export function CompareHost({ entries, canAct }: { entries: CompareEntry[]; canA
               Khách yêu cầu in: <strong>{e.personalizationText}</strong>
             </span>
           )}
-          {mode === "match" && (
+          {mode === "match" && e.needOrderConfirm && <span className="badge warn">Đơn cá nhân hoá · xác nhận design này dùng cho đơn</span>}
+          {mode === "match" && !e.needOrderConfirm && (
             <span className="badge warn">
               Design gợi ý · {[e.matchScore ? `tiêu đề ${e.matchScore}%` : "", e.matchImageScore ? `ảnh ${e.matchImageScore}%` : ""].filter(Boolean).join(" · ")}
             </span>

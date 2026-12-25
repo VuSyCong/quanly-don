@@ -1,6 +1,6 @@
 // Thông báo cho chuông trên thanh trên cùng: việc cần chú ý theo vai trò.
 import { COUNT_TTL, memo } from "./memo";
-import { and, count, eq, gte, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNotNull, lt, notInArray, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "./db";
 import { allowedAccountIds } from "./auth";
 import { canEditDesigns } from "./designs";
@@ -33,6 +33,16 @@ export async function loadAlertsRaw(user: { id: string; role: Role }): Promise<A
     if (soon) out.push({ key: "soon", text: "đơn hết hạn ship trong 24 giờ", n: soon, href: "/orders?ship=soon", tone: "warn" });
     if (failed) out.push({ key: "failed", text: "đơn lỗi khi gửi supplier", n: failed, href: "/orders?tab=failed", tone: "bad" });
     if (hold) out.push({ key: "hold", text: "đơn tạm giữ (khách xin huỷ…)", n: hold, href: "/orders?tab=hold", tone: "warn" });
+    // Đơn Mango có trạng thái web chưa biết
+    if (user.role !== "SELLER") {
+      const { MANGO_KNOWN } = await import("./fulfill");
+      const [{ n: odd }] = await db
+        .select({ n: count() })
+        .from(schema.fulfillments)
+        .innerJoin(orders, eq(orders.id, schema.fulfillments.orderId))
+        .where(and(...scope, eq(schema.fulfillments.supplier, "MANGO"), eq(schema.fulfillments.active, true), isNotNull(schema.fulfillments.status), notInArray(schema.fulfillments.status, MANGO_KNOWN)));
+      if (odd) out.push({ key: "mango-odd", text: "đơn Mango có trạng thái lạ, cần kiểm tra trên Mango", n: odd, href: "/orders?tab=producing", tone: "warn" });
+    }
     if (tracked) out.push({ key: "tracked", text: "đơn có tracking, chưa add lên eBay", n: tracked, href: "/orders?tab=tracked", tone: "blue" });
   }
   // Ads: thiếu ngày hôm qua / vượt ngân sách (seller: acc của mình; admin, admin phụ: mọi acc)

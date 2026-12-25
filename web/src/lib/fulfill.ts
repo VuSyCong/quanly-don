@@ -476,6 +476,9 @@ const MANGO_MAP: Record<string, OrderStatus> = {
   cancelled: "FAILED",
   canceled: "FAILED",
 };
+/** Trạng thái Mango web đã biết; trạng thái khác sẽ được báo để bổ sung. */
+export const MANGO_KNOWN = [...Object.keys(MANGO_MAP), "rejected", "refunded"];
+const MANGO_REJECT = ["rejected", "refunded"];
 
 /** Cập nhật đơn Mango (từ đồng bộ hoặc webhook): trạng thái, tracking; đổi trạng thái đơn eBay theo. */
 export async function applyMangoUpdate(fulfillmentId: string, u: { status?: string; tracking?: string; carrier?: string; trackingUrl?: string; last?: unknown }) {
@@ -494,6 +497,19 @@ export async function applyMangoUpdate(fulfillmentId: string, u: { status?: stri
     })
     .where(eq(fulfillments.id, f.id));
   if (["cancelled", "canceled"].includes(u.status ?? "")) return markSupplierCanceled({ ...f, status: u.status ?? "cancelled" });
+  // Mango từ chối đơn → Lỗi gửi nhà in (đi lại được sau khi sửa)
+  if (MANGO_REJECT.includes(u.status ?? "")) {
+    await db
+      .update(fulfillments)
+      .set({ active: false, error: `Mango từ chối đơn (${u.status}). Xem lý do trên Mango, sửa design / phôi rồi đi lại.` })
+      .where(eq(fulfillments.id, f.id));
+    if (f.kind === "ORIGINAL" && !KEEP.includes(f.order.status) && f.order.status !== "ON_HOLD")
+      await db.update(orders).set({ status: "FAILED" }).where(eq(orders.id, f.orderId));
+    return;
+  }
+  // Trạng thái lạ: không đoán, giữ trạng thái đơn và ghi lại để báo
+  if (u.status && !MANGO_KNOWN.includes(u.status))
+    await db.update(fulfillments).set({ error: `Mango báo trạng thái lạ: "${u.status}". Kiểm tra đơn trên Mango.` }).where(eq(fulfillments.id, f.id));
   if (f.kind === "ORIGINAL" && !KEEP.includes(f.order.status)) {
     let next: OrderStatus = MANGO_MAP[u.status ?? f.status ?? ""] ?? f.order.status;
     if (u.tracking ?? f.trackingNumber) next = "TRACKED";

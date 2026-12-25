@@ -94,4 +94,6 @@ export const MANGO_STATUS_LABEL: Record<string, string> = {
   delivered: "Đã giao",
   completed: "Hoàn tất",
   cancelled: "Đã huỷ",
+  rejected: "Mango từ chối",
+  refunded: "Đã hoàn tiền",
 };
